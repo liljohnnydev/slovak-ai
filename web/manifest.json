@@ -1,0 +1,18 @@
+{
+  "name": "Slovak AI",
+  "short_name": "Slovak AI",
+  "description": "Slovenský 70M AI asistent s automatickým výberom nástrojov, webom a počasím.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#131314",
+  "theme_color": "#131314",
+  "lang": "sk",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='44' fill='%23131314'/%3E%3Cpath d='M96 36L110.4 81.6L156 96L110.4 110.4L96 156L81.6 110.4L36 96L81.6 81.6Z' fill='%238ab4f8'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

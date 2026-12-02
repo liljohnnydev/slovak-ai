@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+  <meta name="theme-color" content="#131314" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="description" content="Slovak AI — slovenský jazykový asistent s nástrojmi, hĺbkovým výskumom a dev náhľadmi." />
+  <title>Slovak AI</title>
+  <link rel="manifest" href="manifest.json?v=13" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23131314'/%3E%3Cpath d='M32 12L36.8 27.2L52 32L36.8 36.8L32 52L27.2 36.8L12 32L27.2 27.2Z' fill='%238ab4f8'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="style.css?v=14" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none">
+            <path d="M12 2L14.6 9.4L22 12L14.6 14.6L12 22L9.4 14.6L2 12L9.4 9.4Z" fill="currentColor"/>
+          </svg>
+        </span>
+        <span class="brand-title">Slovak AI</span>
+        <span class="version-pill" id="versionPill" title="Verzia 0.9.6">v0.9.6</span>
+        <span class="model-pill" id="healthPill" title="Stav služby">
+          <span class="dot" id="healthDot"></span>
+          <span id="healthLabel">Online</span>
+        </span>
+      </div>
+      <div class="topbar-actions">
+        <button id="toolsBtn" class="pill-btn" type="button" title="Zobraziť a spravovať nástroje (35)">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>Nástroje</span>
+        </button>
+        <button id="settingsBtn" class="pill-btn" type="button" title="Nastavenia AI a schvaľovania">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.42 1.09H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+          <span>Nastavenia</span>
+        </button>
+        <button id="trainBtn" class="pill-btn train-btn" type="button" title="Trénovať a učiť model">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M22 10L12 5 2 10l10 5 10-5z"/>
+            <path d="M6 12v5c3 3 9 3 12 0v-5"/>
+          </svg>
+          <span>Trénovať</span>
+        </button>
+        <button id="clearBtn" class="pill-btn" type="button" title="Nový rozhovor">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 5v14M5 12h14" stroke-linecap="round"/>
+          </svg>
+          <span>Nový</span>
+        </button>
+        <button id="themeToggle" class="icon-only-btn" type="button" title="Prepnúť vzhľad" aria-label="Prepnúť vzhľad">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <button class="training-strip" id="trainingStrip" type="button" title="Tréningový priebeh 70M modelu">
+      <div class="training-strip-row">
+        <span class="training-strip-label" id="trainingLabel">Model 70M: pripájam sa...</span>
+        <span class="training-strip-pct" id="trainingPct">—</span>
+      </div>
+      <div class="training-bar-track">
+        <div class="training-bar-fill" id="trainingBarFill" style="width: 0%"></div>
+      </div>
+    </button>
+
+    <main class="chat-scroll" id="workspace">
+      <div class="chat-inner">
+        <section class="hero" id="emptyState">
+          <h1 class="hero-greeting">Dobrý deň</h1>
+          <p class="hero-sub">S čím vám dnes pomôžem?</p>
+        </section>
+
+        <section class="thread" id="thread" hidden></section>
+      </div>
+    </main>
+
+    <footer class="dock">
+      <div class="dock-inner">
+        <form class="composer-pill" id="chatForm">
+          <textarea
+            id="promptInput"
+            rows="1"
+            placeholder="Napíšte správu pre Slovak AI..."
+            autocomplete="off"
+            spellcheck="true"
+          ></textarea>
+          <div class="composer-footer">
+            <div class="composer-meta">
+              <div class="model-picker" id="modelPicker">
+                <button type="button" id="modelPickerBtn" class="model-picker-btn" aria-haspopup="listbox" aria-expanded="false">
+                  <span class="mp-svg" id="modelPickerIcon">
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" stroke-linejoin="round"/></svg>
+                  </span>
+                  <span id="modelPickerName">Slovak Flash</span>
+                  <svg class="model-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+                <div class="model-picker-menu" id="modelPickerMenu" role="listbox" hidden>
+                  <button type="button" class="model-option is-active" data-model="flash" role="option" aria-selected="true">
+                    <span class="mo-icon"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" stroke-linejoin="round"/></svg></span>
+                    <span class="mo-body">
+                      <span class="mo-title">Slovak Flash</span>
+                      <span class="mo-desc">Rýchly univerzál s automatickými nástrojmi</span>
+                    </span>
+                    <span class="mo-check">✓</span>
+                  </button>
+                  <button type="button" class="model-option" data-model="stur" role="option" aria-selected="false">
+                    <span class="mo-icon"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.24 12.24a6 6 0 0 0-8.49-8.49L5 10.5V19h8.5z"/><line x1="16" y1="8" x2="2" y2="22"/></svg></span>
+                    <span class="mo-body">
+                      <span class="mo-title">Štúr 1.0</span>
+                      <span class="mo-desc">Prísne spisovná a gramaticky čistá slovenčina</span>
+                    </span>
+                    <span class="mo-check">✓</span>
+                  </button>
+                  <button type="button" class="model-option" data-model="agent" role="option" aria-selected="false">
+                    <span class="mo-icon"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4"/><line x1="8" y1="16" x2="8" y2="16"/><line x1="16" y1="16" x2="16" y2="16"/></svg></span>
+                    <span class="mo-body">
+                      <span class="mo-title">Štúr Agentic <span class="mo-badge">36 nástrojov</span></span>
+                      <span class="mo-desc">GitHub repozitáre, Dev náhľady, web a utility</span>
+                    </span>
+                    <span class="mo-check">✓</span>
+                  </button>
+                  <button type="button" class="model-option" data-model="research" role="option" aria-selected="false">
+                    <span class="mo-icon"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg></span>
+                    <span class="mo-body">
+                      <span class="mo-title">Deep Research</span>
+                      <span class="mo-desc">Hĺbkový výskum z viacerých slovenských zdrojov</span>
+                    </span>
+                    <span class="mo-check">✓</span>
+                  </button>
+                  <button type="button" class="model-option" data-model="kamarat" role="option" aria-selected="false">
+                    <span class="mo-icon"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+                    <span class="mo-body">
+                      <span class="mo-title">Parťák</span>
+                      <span class="mo-desc">Prirodzený ľudský rozhovor s humorom</span>
+                    </span>
+                    <span class="mo-check">✓</span>
+                  </button>
+                  <button type="button" class="model-option" data-model="kodek" role="option" aria-selected="false">
+                    <span class="mo-icon"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></span>
+                    <span class="mo-body">
+                      <span class="mo-title">Kodér &amp; GitHub</span>
+                      <span class="mo-desc">Kód, repozitáre a živé dev kontajnery</span>
+                    </span>
+                    <span class="mo-check">✓</span>
+                  </button>
+                </div>
+              </div>
+              <span class="auto-route-badge" id="routeBadge">Flash</span>
+              <span class="metrics-text" id="metricsBadge">pripravený</span>
+            </div>
+            <div class="composer-actions">
+              <button id="stopBtn" class="circle-btn stop-btn" type="button" title="Zastaviť" hidden aria-label="Zastaviť">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                  <rect x="6" y="6" width="12" height="12" rx="2"/>
+                </svg>
+              </button>
+              <button id="sendBtn" class="circle-btn send-btn" type="submit" title="Odoslať" aria-label="Odoslať">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <path d="M5 12h14M13 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Tools & Dev Previews Modal -->
+  <div class="modal-backdrop" id="toolsModal" hidden>
+    <div class="modal-card modal-wide" role="dialog" aria-modal="true" aria-labelledby="toolsModalTitle">
+      <div class="modal-head">
+        <h2 id="toolsModalTitle">Nástroje a Dev Sandbox (36)</h2>
+        <button id="closeToolsModal" class="icon-only-btn" type="button" aria-label="Zavrieť">✕</button>
+      </div>
+      <div class="tools-modal-bar">
+        <label class="switch-row">
+          <input type="checkbox" id="requireApprovalChk" />
+          <span>Vyžadovať schválenie pred spustením agentických a dev nástrojov</span>
+        </label>
+        <div class="tools-bulk-btns">
+          <button id="enableAllToolsBtn" class="pill-btn" type="button">Zapnúť všetky</button>
+          <button id="refreshPreviewsBtn" class="pill-btn" type="button">Obnoviť náhľady</button>
+        </div>
+      </div>
+      <div class="previews-section" id="previewsSection">
+        <div class="field-label">Živé Dev Preview kontajnery (/web, /app, /demo)</div>
+        <div id="previewsList" class="previews-list">Načítavam...</div>
+      </div>
+      <div class="field-label">Dostupné nástroje</div>
+      <div id="toolsGrid" class="tools-grid">Načítavam nástroje...</div>
+    </div>
+  </div>
+
+  <!-- AI Settings Modal -->
+  <div class="modal-backdrop" id="settingsModal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+      <div class="modal-head">
+        <h2 id="settingsModalTitle">Nastavenia AI</h2>
+        <button id="closeSettingsModal" class="icon-only-btn" type="button" aria-label="Zavrieť">✕</button>
+      </div>
+      <div class="modal-form">
+        <label class="field-label" for="settingTemp">Kreativita (Temperature): <strong id="settingTempVal">0.30</strong></label>
+        <input id="settingTemp" type="range" min="0" max="1" step="0.05" value="0.3" />
+
+        <label class="field-label" for="settingMaxTokens">Maximálna dĺžka odpovede (tokeny): <strong id="settingMaxTokensVal">440</strong></label>
+        <input id="settingMaxTokens" type="range" min="128" max="512" step="16" value="440" />
+
+        <label class="switch-row">
+          <input type="checkbox" id="settingApproval" />
+          <span>Schvaľovanie nástrojov pred vykonaním (Agentic / Research / Dev)</span>
+        </label>
+
+        <label class="switch-row">
+          <input type="checkbox" id="settingStrictSk" checked />
+          <span>Prísna slovenčina (blokovať cudzie jazyky bez vyžiadania)</span>
+        </label>
+
+        <div class="modal-footer">
+          <button id="resetSettingsBtn" class="pill-btn" type="button">Obnoviť predvolené</button>
+          <button id="saveSettingsBtn" class="pill-btn primary-pill" type="button">Uložiť</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Training Modal -->
+  <div class="modal-backdrop" id="trainModal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="trainModalTitle">
+      <div class="modal-head">
+        <h2 id="trainModalTitle">Tréningové štúdio Slovak AI</h2>
+        <button id="closeTrainModal" class="icon-only-btn" type="button" aria-label="Zavrieť">✕</button>
+      </div>
+
+      <div class="train-stats-grid" id="trainStatsGrid">
+        <div class="stat-box"><span>Verzia</span><strong id="statVer">v0.9.4</strong></div>
+        <div class="stat-box"><span>Krok</span><strong id="statStep">—</strong></div>
+        <div class="stat-box"><span>Loss / Val</span><strong id="statLoss">—</strong></div>
+        <div class="stat-box"><span>Z webu (SFT)</span><strong id="statFbCount">0</strong></div>
+      </div>
+
+      <p class="modal-hint">
+        Otestujte model alebo uložte opravenú slovenskú odpoveď pre ďalšie doladenie.
+      </p>
+
+      <div class="modal-form">
+        <div class="modal-toolbar">
+          <button id="quizBtn" class="pill-btn" type="button">Náhodná výzva</button>
+          <button id="testPromptBtn" class="pill-btn" type="button">Otestovať teraz</button>
+          <button id="copyPromptBtn" class="pill-btn" type="button">Kopírovať zadanie</button>
+        </div>
+
+        <label class="field-label" for="teachQuestion">Otázka alebo zadanie</label>
+        <textarea id="teachQuestion" class="modal-input" rows="2" placeholder="Napr. Kto bol Ľudovít Štúr?"></textarea>
+
+        <div class="ai-preview-box" id="aiPreviewBox" hidden>
+          <div class="ai-preview-title">Aktuálna odpoveď AI:</div>
+          <div id="aiPreviewText"></div>
+        </div>
+
+        <label class="field-label" for="teachAnswer">Správna slovenská odpoveď</label>
+        <textarea id="teachAnswer" class="modal-input" rows="4" placeholder="Napíšte čistú odpoveď v spisovnej slovenčine..."></textarea>
+
+        <div class="modal-footer">
+          <span class="modal-feedback-msg" id="trainStatusMsg"></span>
+          <button id="saveTeachBtn" class="pill-btn primary-pill" type="button">Uložiť do tréningu</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js?v=14" defer></script>
+</body>
+</html>

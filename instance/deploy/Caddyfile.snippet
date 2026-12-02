@@ -1,0 +1,72 @@
+ai.liljohnny.xyz {
+	encode zstd gzip
+
+	handle /v1/* {
+		reverse_proxy 127.0.0.1:8080 {
+			flush_interval -1
+		}
+	}
+
+	handle /web/* {
+		root * /opt/slovak-ai/data/previews
+		try_files {path} {path}/index.html =404
+		file_server
+	}
+
+	handle /app/* {
+		root * /opt/slovak-ai/data/previews
+		try_files {path} {path}/index.html =404
+		file_server
+	}
+
+	handle /demo/* {
+		root * /opt/slovak-ai/data/previews
+		try_files {path} {path}/index.html =404
+		file_server
+	}
+
+	handle {
+		root * /opt/slovak-ai/web
+		try_files {path} /index.html
+		file_server
+
+		@static path *.css *.js *.json
+		header @static Cache-Control "public, max-age=60, must-revalidate"
+		@html path / /index.html
+		header @html Cache-Control "no-cache"
+	}
+}
+
+http://138.3.248.131 {
+	encode zstd gzip
+
+	handle /v1/* {
+		reverse_proxy 127.0.0.1:8080 {
+			flush_interval -1
+		}
+	}
+
+	handle /web/* {
+		root * /opt/slovak-ai/data/previews
+		try_files {path} {path}/index.html =404
+		file_server
+	}
+
+	handle /app/* {
+		root * /opt/slovak-ai/data/previews
+		try_files {path} {path}/index.html =404
+		file_server
+	}
+
+	handle /demo/* {
+		root * /opt/slovak-ai/data/previews
+		try_files {path} {path}/index.html =404
+		file_server
+	}
+
+	handle {
+		root * /opt/slovak-ai/web
+		try_files {path} /index.html
+		file_server
+	}
+}

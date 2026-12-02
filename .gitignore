@@ -1,0 +1,21 @@
+# Secrets & local sync config
+sync/.env
+
+# Training data, checkpoints, exports & backups
+train/data/
+train/tokenizer/
+train/checkpoints/
+train/export/
+train/eval_samples.txt
+llama.cpp/
+backups/
+instance/deploy/llama-server-ol9
+
+# Python caches
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.log
+train/full_train.log
+*.err

@@ -1,0 +1,25 @@
+[Unit]
+Description=Slovak AI FastAPI RAG Gateway
+After=network-online.target slovak-llama.service
+Wants=slovak-llama.service
+
+[Service]
+Type=simple
+User=slovakai
+Group=slovakai
+WorkingDirectory=/opt/slovak-ai/server
+Environment=PYTHONOPTIMIZE=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=LLAMA_SERVER_URL=http://127.0.0.1:8081
+Environment=RATE_LIMIT_RPM=15
+ExecStart=/opt/slovak-ai/venv/bin/uvicorn app:app --host 127.0.0.1 --port 8080 --workers 1 --no-access-log --limit-concurrency 16
+Restart=always
+RestartSec=3
+MemoryHigh=120M
+MemoryMax=150M
+OOMPolicy=kill
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
