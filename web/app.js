@@ -1,22 +1,13 @@
 (() => {
   const MODEL_META = {
-    flash: { name: "Slovak Flash", auto: true },
     stur: { name: "Štúr 1.0", auto: true },
-    agent: { name: "Štúr Agentic", auto: false, badge: "Agentic (36 nástrojov)" },
-    research: { name: "Deep Research", auto: false, badge: "Deep Research" },
-    kamarat: { name: "Parťák", auto: false, badge: "Ľudský pokec" },
-    kodek: { name: "Kodér & GitHub", auto: false, badge: "Kód & GitHub" }
+    flash: { name: "Štúr Flash", auto: true }
   };
 
-  let selectedModel = localStorage.getItem("slovak_ai_model") || "flash";
-  if (!MODEL_META[selectedModel]) selectedModel = "flash";
+  let selectedModel = localStorage.getItem("slovak_ai_model") || "stur";
+  if (!MODEL_META[selectedModel]) selectedModel = "stur";
 
-  const DEFAULT_SETTINGS = {
-    temperature: 0.3,
-    maxTokens: 440,
-    requireApproval: false,
-    strictSlovak: true
-  };
+  const DEFAULT_SETTINGS = { temperature: 0.5, maxTokens: 512, strictSlovak: true };
   let aiSettings = (() => {
     try {
       return { ...DEFAULT_SETTINGS, ...(JSON.parse(localStorage.getItem("slovak_ai_settings") || "{}") || {}) };
@@ -24,33 +15,22 @@
       return { ...DEFAULT_SETTINGS };
     }
   })();
-  let allToolsCatalog = [];
-  let enabledTools = (() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem("slovak_ai_enabled_tools") || "null");
-      return Array.isArray(saved) ? new Set(saved) : null;
-    } catch {
-      return null;
-    }
-  })();
+
+  let sessionToken = localStorage.getItem("stur_session_token") || "";
+  let currentUser = null;
+  let activeChatId = null;
 
   const TOOL_LABELS = {
-    research: "Deep Research",
-    agent: "Agentic",
-    dev_container: "Dev Sandbox",
     stur: "Štúr 1.0",
-    flash: "Slovak Flash",
-    kamarat: "Parťák",
-    kodek: "Kodér",
-    identity: "Slovak AI",
-    lang_guard: "Len slovenčina",
+    flash: "Štúr Flash",
+    identity: "Štúr",
+    lang_guard: "Slovenčina",
     inline_rag: "Zdroje",
     news: "Správy",
-    media: "Obrázky/GIF",
     search: "Web",
     wiki: "Wikipédia",
     weather: "Počasie",
-    calc: "Kalkulačka",
+    calc: "Výpočet",
     fetch_url: "Odkaz",
     proofread: "Pravopis",
     diktat: "Diktát",
@@ -62,49 +42,41 @@
     healthDot: document.getElementById("healthDot"),
     healthLabel: document.getElementById("healthLabel"),
     versionPill: document.getElementById("versionPill"),
-    trainingStrip: document.getElementById("trainingStrip"),
-    trainingLabel: document.getElementById("trainingLabel"),
-    trainingPct: document.getElementById("trainingPct"),
-    trainingBarFill: document.getElementById("trainingBarFill"),
-    trainBtn: document.getElementById("trainBtn"),
-    toolsBtn: document.getElementById("toolsBtn"),
+    sidebarToggleBtn: document.getElementById("sidebarToggleBtn"),
+    chatSidebar: document.getElementById("chatSidebar"),
+    sidebarNewChatBtn: document.getElementById("sidebarNewChatBtn"),
+    sidebarChatsList: document.getElementById("sidebarChatsList"),
+    sidebarAuthBtn: document.getElementById("sidebarAuthBtn"),
+    authBtn: document.getElementById("authBtn"),
+    authBtnLabel: document.getElementById("authBtnLabel"),
+    authModal: document.getElementById("authModal"),
+    closeAuthModal: document.getElementById("closeAuthModal"),
+    authUsername: document.getElementById("authUsername"),
+    authPasskey: document.getElementById("authPasskey"),
+    authStatusMsg: document.getElementById("authStatusMsg"),
+    authRegisterBtn: document.getElementById("authRegisterBtn"),
+    authLoginBtn: document.getElementById("authLoginBtn"),
+    authLogoutBtn: document.getElementById("authLogoutBtn"),
+    devApiBtn: document.getElementById("devApiBtn"),
+    devApiModal: document.getElementById("devApiModal"),
+    closeDevApiModal: document.getElementById("closeDevApiModal"),
+    devApiKeyBox: document.getElementById("devApiKeyBox"),
+    copyApiKeyBtn: document.getElementById("copyApiKeyBtn"),
+    rotateApiKeyBtn: document.getElementById("rotateApiKeyBtn"),
+    devCurlCode: document.getElementById("devCurlCode"),
     settingsBtn: document.getElementById("settingsBtn"),
-    toolsModal: document.getElementById("toolsModal"),
-    closeToolsModal: document.getElementById("closeToolsModal"),
-    toolsGrid: document.getElementById("toolsGrid"),
-    previewsList: document.getElementById("previewsList"),
-    requireApprovalChk: document.getElementById("requireApprovalChk"),
-    enableAllToolsBtn: document.getElementById("enableAllToolsBtn"),
-    refreshPreviewsBtn: document.getElementById("refreshPreviewsBtn"),
     settingsModal: document.getElementById("settingsModal"),
     closeSettingsModal: document.getElementById("closeSettingsModal"),
     settingTemp: document.getElementById("settingTemp"),
     settingTempVal: document.getElementById("settingTempVal"),
     settingMaxTokens: document.getElementById("settingMaxTokens"),
     settingMaxTokensVal: document.getElementById("settingMaxTokensVal"),
-    settingApproval: document.getElementById("settingApproval"),
     settingStrictSk: document.getElementById("settingStrictSk"),
     resetSettingsBtn: document.getElementById("resetSettingsBtn"),
     saveSettingsBtn: document.getElementById("saveSettingsBtn"),
-    trainModal: document.getElementById("trainModal"),
-    closeTrainModal: document.getElementById("closeTrainModal"),
-    statVer: document.getElementById("statVer"),
-    statStep: document.getElementById("statStep"),
-    statLoss: document.getElementById("statLoss"),
-    statFbCount: document.getElementById("statFbCount"),
-    quizBtn: document.getElementById("quizBtn"),
-    testPromptBtn: document.getElementById("testPromptBtn"),
-    copyPromptBtn: document.getElementById("copyPromptBtn"),
-    teachQuestion: document.getElementById("teachQuestion"),
-    teachAnswer: document.getElementById("teachAnswer"),
-    aiPreviewBox: document.getElementById("aiPreviewBox"),
-    aiPreviewText: document.getElementById("aiPreviewText"),
-    saveTeachBtn: document.getElementById("saveTeachBtn"),
-    trainStatusMsg: document.getElementById("trainStatusMsg"),
     themeToggle: document.getElementById("themeToggle"),
     clearBtn: document.getElementById("clearBtn"),
     emptyState: document.getElementById("emptyState"),
-    examples: document.getElementById("examples"),
     thread: document.getElementById("thread"),
     workspace: document.getElementById("workspace"),
     chatForm: document.getElementById("chatForm"),
@@ -130,46 +102,23 @@
 
   function predictAutoTool(query) {
     const q = query.trim();
-    if (!q) return "search";
-    const qa = normAscii(q).replace(/[?!.]+$/, "");
-    if (chatHistory.length > 0 && /^(viac|dalsie|dalsi|este|ine|iny|ina|ukaz viac|ukaz dalsie|daj viac|daj dalsie|pokracuj)\b/.test(qa)) {
-      return lastToolUsed || "search";
-    }
-    if (/(kto si|ako sa volas|co si zac|co vies robit|co dokazes|kto ta vytvoril|akym jazykom|si slovak ai)/.test(qa)) return "identity";
+    if (!q) return "chat";
+    const qa = normAscii(q).replace(/[?!.,]+$/, "");
     if (/https?:\/\/\S+/i.test(q)) return "fetch_url";
-    if (/(gif|obrazok|obrazky|fotk|ukaz mi |posli mi )/.test(qa)) return "media";
-    if (/(spravy|novinky|aktuality|co sa stalo dnes)/.test(qa)) return "news";
+    if (/(spravy|novinky|aktuality)/.test(qa)) return "news";
     if (/(pocasie|predpoved|teplota|stupnov|prsat|snezit|vietor)/.test(qa)) return "weather";
-    if (
-      /^(vypocitaj|kolko je|spocitaj)\b/.test(qa) ||
-      /^[\s\d+\-*/^().,%]+$/.test(qa.replace(/x/g, "*")) ||
-      /\d+\s*(%|km|m|cm|mm|kg|g|c|f|l|gal)\s+(z|na|do|v)\b/.test(qa) ||
-      /\b(eur|usd|czk|gbp|pln|chf|huf)\b.*\b(na|do|v|to)\b.*\b(eur|usd|czk|gbp|pln|chf|huf)\b/.test(qa)
-    ) {
-      return "calc";
-    }
+    if (/^(vypocitaj|kolko je|spocitaj)\b/.test(qa) || /\b(eur|usd|czk)\b.*\b(na|do)\b.*\b(eur|usd|czk)\b/.test(qa)) return "calc";
     if (/(oprav|pravopis|diakritik|ypsilon|i\/y|gramatik|skontroluj)/.test(qa)) return "proofread";
     if (/(diktat|doplnovac|vybrane slova)/.test(qa)) return "diktat";
-    if (q.length >= 24 && !/[áäčďéíĺľňóôŕšťúýž]/i.test(q) && /\b(sme|som|vcera|slovensko|ktory|velmi|moze|krasni|jazik)\b/.test(qa)) {
-      return "proofread";
-    }
-    if (/(zhrn|sumariz|skrat|hlavne body)/.test(qa) || (q.length >= 380 && !q.endsWith("?"))) return "summarize";
-    if (/^(ahoj|cau|nazdar|dobry den|dakujem|ako sa mas|nic|pohoda|ok|neviem|haha|hehe)\b/.test(qa)) return "chat";
-    if (/(hlbkovy vyskum|sprav vyskum|vyskum o|research|analyzuj podrobne)/.test(qa)) return "research";
-    if (/(vytvor web|vytvor stranku|vytvor app|dev container|vytvor preview|na \/web\/|na \/app\/|na \/demo\/)/.test(qa)) return "dev_container";
-    if (/(agenticky|krok po kroku|naplanuj mi|urob plan|zisti aj|a zaroven)/.test(qa)) return "agent";
-    if (/(kto je |kto bol |co je |co znamena|vysvetli|ako funguje|preco |kedy vznik|hlavne mesto|najvyssi|aka je |aky je |ake je |kolko dni|farby |wikipedia)/.test(qa)) return "wiki";
-    return "search";
+    if (/(zhrn|sumariz|skrat)/.test(qa)) return "summarize";
+    if (/(kto je |kto bol |co je |vysvetli|definici|wikipedia)/.test(qa)) return "wiki";
+    return "chat";
   }
 
   function updateRouteBadge() {
-    const meta = MODEL_META[selectedModel] || MODEL_META.flash;
-    if (!meta.auto) {
-      els.routeBadge.textContent = meta.badge || meta.name;
-      return;
-    }
+    const meta = MODEL_META[selectedModel] || MODEL_META.stur;
     const predicted = predictAutoTool(els.promptInput.value);
-    els.routeBadge.textContent = `${meta.name} → ${TOOL_LABELS[predicted] || "Web"}`;
+    els.routeBadge.textContent = els.promptInput.value.trim() ? `${meta.name} → ${TOOL_LABELS[predicted] || "Rozhovor"}` : meta.name;
   }
 
   function applyModelSelection(modelKey) {
@@ -210,51 +159,15 @@
     els.promptInput.style.height = Math.min(els.promptInput.scrollHeight, 150) + "px";
   }
 
-  function renderTrainingStatus(tr) {
-    if (!tr) return;
-    if (tr.version) {
-      els.versionPill.textContent = `v${tr.version}`;
-      els.statVer.textContent = `v${tr.version}`;
-    }
-    const stageNames = {
-      prepare_data: "Príprava dát",
-      pretrain: "Predtréning 70M",
-      sft: "SFT doladenie",
-      done: "Tréning dokončený"
-    };
-    const stName = stageNames[tr.stage] || tr.stage || "Tréning";
-    const pct = Number(tr.percent || 0);
-    const step = Number(tr.step || 0);
-    const maxSteps = Number(tr.max_steps || 8000);
-    const lossStr = tr.loss != null ? ` · loss ${Number(tr.loss).toFixed(2)}` : "";
-    const valStr = tr.val_loss != null ? ` · val ${Number(tr.val_loss).toFixed(2)}` : "";
-    const tokStr = tr.tok_s != null ? ` · ${Math.round(tr.tok_s / 1000)}k tok/s` : "";
-
-    els.trainingLabel.textContent = `${stName} (${tr.gpu || "GPU"}): krok ${step}/${maxSteps}${lossStr}${valStr}${tokStr}`;
-    els.trainingPct.textContent = `${pct.toFixed(1)}%`;
-    els.trainingBarFill.style.width = `${Math.min(100, Math.max(0, pct))}%`;
-
-    els.statStep.textContent = `${step}/${maxSteps}`;
-    els.statLoss.textContent = `${tr.loss != null ? Number(tr.loss).toFixed(2) : "—"} / ${tr.val_loss != null ? Number(tr.val_loss).toFixed(2) : "—"}`;
-    els.statFbCount.textContent = String(tr.web_feedback_count ?? 0);
-  }
-
-  async function refreshTrainingStatus() {
-    try {
-      const res = await fetch("/v1/training", { cache: "no-store" });
-      if (res.ok) renderTrainingStatus(await res.json());
-    } catch {}
-  }
-
   async function checkHealth() {
     try {
-      const res = await fetch("/v1/health", { cache: "no-store" });
-      if (!res.ok) throw new Error("HTTP " + res.status);
+      const res = await fetch("/v1/health");
+      if (!res.ok) throw new Error();
       const data = await res.json();
-      els.healthDot.classList.toggle("is-online", Boolean(data.llama_ready));
-      els.healthDot.classList.toggle("is-offline", !data.llama_ready);
-      els.healthLabel.textContent = data.llama_ready ? "70M · Online" : "Pripravený";
-      if (data.training) renderTrainingStatus(data.training);
+      els.healthDot.classList.remove("is-offline");
+      els.healthDot.classList.add("is-online");
+      els.healthLabel.textContent = data.llama_ready ? "Online" : "Režim prípravy";
+      if (data.version && els.versionPill) els.versionPill.textContent = `v${data.version}`;
     } catch {
       els.healthDot.classList.remove("is-online");
       els.healthDot.classList.add("is-offline");
@@ -263,11 +176,7 @@
   }
 
   function escHtml(s) {
-    return s
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
 
   function safeUrl(u) {
@@ -275,7 +184,6 @@
   }
 
   function formatInline(escaped, sourcesById) {
-    // Preserve inline `code` spans first
     const codeTokens = [];
     let txt = escaped.replace(/`([^`\n]+)`/g, (_, code) => {
       const idx = codeTokens.length;
@@ -283,26 +191,22 @@
       return `@@CODE_${idx}@@`;
     });
 
-    // Markdown images ![alt](https://...)
+    // No image rendering: turn markdown images into clean text links
     txt = txt.replace(/!\[([^\]]*)\]\((https?:\/\/[^\s)]+)\)/g, (_, alt, url) => {
       const clean = safeUrl(url);
-      if (!clean) return alt;
-      return `</p><figure class="media-card"><a href="${clean}" target="_blank" rel="noopener noreferrer"><img src="${clean}" alt="${alt}" loading="lazy" referrerpolicy="no-referrer" onerror="this.closest('figure').remove()" /></a>${alt ? `<figcaption>${alt}</figcaption>` : ""}</figure><p>`;
+      return clean ? `<a class="md-link" href="${clean}" target="_blank" rel="noopener noreferrer">${alt || "Odkaz"}</a>` : (alt || "");
     });
 
-    // Markdown links [text](https://...)
     txt = txt.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => {
       const clean = safeUrl(url);
       return clean ? `<a class="md-link" href="${clean}" target="_blank" rel="noopener noreferrer">${label}</a>` : label;
     });
 
-    // Bold, italic, strikethrough
     txt = txt.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
     txt = txt.replace(/__([^_]+)__/g, "<strong>$1</strong>");
     txt = txt.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
     txt = txt.replace(/~~([^~]+)~~/g, "<del>$1</del>");
 
-    // Clickable [1] citations
     txt = txt.replace(/\[(\d+)\]/g, (full, num) => {
       const src = sourcesById.get(num);
       if (!src || !safeUrl(src.url)) return full;
@@ -315,12 +219,12 @@
   function renderMarkdown(container, rawText, sources) {
     const sourcesById = new Map((sources || []).map((s) => [String(s.id), s]));
     const blocks = [];
-    const fencedRe = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
+    const fencedRe = /```([a-zA-Z0-9_-]*)\r?\n([\s\S]*?)```/g;
     let last = 0;
     let match;
     while ((match = fencedRe.exec(rawText)) !== null) {
       if (match.index > last) blocks.push({ type: "md", text: rawText.slice(last, match.index) });
-      blocks.push({ type: "code", lang: match[1], text: match[2] });
+      blocks.push({ type: "code", lang: match[1] || "text", text: match[2] });
       last = fencedRe.lastIndex;
     }
     if (last < rawText.length) blocks.push({ type: "md", text: rawText.slice(last) });
@@ -328,41 +232,76 @@
     let htmlOut = "";
     for (const blk of blocks) {
       if (blk.type === "code") {
-        htmlOut += `<pre><code>${escHtml(blk.text)}</code></pre>`;
+        htmlOut += `<pre data-lang="${escHtml(blk.lang)}"><code>${escHtml(blk.text)}</code></pre>`;
         continue;
       }
+      const lines = escHtml(blk.text).split(/\r?\n/);
+      let inUl = false;
+      let inOl = false;
+      let inTable = false;
+      const closeLists = () => {
+        if (inUl) { htmlOut += "</ul>"; inUl = false; }
+        if (inOl) { htmlOut += "</ol>"; inOl = false; }
+      };
+      const closeTable = () => {
+        if (inTable) { htmlOut += "</tbody></table></div>"; inTable = false; }
+      };
 
-      const lines = blk.text.split(/\r?\n/);
-      let inList = false;
-      for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line) {
-          if (inList) { htmlOut += "</ul>"; inList = false; }
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (!line) { closeLists(); closeTable(); continue; }
+
+        // Markdown table detection
+        if (line.startsWith("|") && line.endsWith("|")) {
+          closeLists();
+          const cells = line.slice(1, -1).split("|").map((c) => c.trim());
+          const nextLine = (lines[i + 1] || "").trim();
+          if (!inTable && /^\|[\s:-]+(\|[\s:-]+)*\|$/.test(nextLine)) {
+            htmlOut += `<div class="table-wrap"><table><thead><tr>${cells.map((c) => `<th>${formatInline(c, sourcesById)}</th>`).join("")}</tr></thead><tbody>`;
+            inTable = true;
+            i += 1; // skip separator row
+            continue;
+          }
+          if (inTable) {
+            htmlOut += `<tr>${cells.map((c) => `<td>${formatInline(c, sourcesById)}</td>`).join("")}</tr>`;
+            continue;
+          }
+        } else {
+          closeTable();
+        }
+
+        const hm = /^(#{1,4})\s+(.+)$/.exec(line);
+        if (hm) {
+          closeLists();
+          const lvl = hm[1].length;
+          htmlOut += `<h${lvl}>${formatInline(hm[2], sourcesById)}</h${lvl}>`;
           continue;
         }
-        const hMatch = /^(#{1,3})\s+(.+)$/.exec(line);
-        if (hMatch) {
-          if (inList) { htmlOut += "</ul>"; inList = false; }
-          const lvl = hMatch[1].length;
-          htmlOut += `<h${lvl}>${formatInline(escHtml(hMatch[2]), sourcesById)}</h${lvl}>`;
+        if (/^---+$/.test(line)) { closeLists(); htmlOut += "<hr/>"; continue; }
+        if (line.startsWith("&gt; ")) {
+          closeLists();
+          htmlOut += `<blockquote>${formatInline(line.slice(5), sourcesById)}</blockquote>`;
           continue;
         }
-        const qMatch = /^>\s+(.+)$/.exec(line);
-        if (qMatch) {
-          if (inList) { htmlOut += "</ul>"; inList = false; }
-          htmlOut += `<blockquote>${formatInline(escHtml(qMatch[1]), sourcesById)}</blockquote>`;
+        const ulm = /^[-*]\s+(.+)$/.exec(line);
+        if (ulm) {
+          if (inOl) { htmlOut += "</ol>"; inOl = false; }
+          if (!inUl) { htmlOut += "<ul>"; inUl = true; }
+          htmlOut += `<li>${formatInline(ulm[1], sourcesById)}</li>`;
           continue;
         }
-        const liMatch = /^[-*•]\s+(.+)$/.exec(line);
-        if (liMatch) {
-          if (!inList) { htmlOut += "<ul>"; inList = true; }
-          htmlOut += `<li>${formatInline(escHtml(liMatch[1]), sourcesById)}</li>`;
+        const olm = /^\d+\.\s+(.+)$/.exec(line);
+        if (olm) {
+          if (inUl) { htmlOut += "</ul>"; inUl = false; }
+          if (!inOl) { htmlOut += "<ol>"; inOl = true; }
+          htmlOut += `<li>${formatInline(olm[1], sourcesById)}</li>`;
           continue;
         }
-        if (inList) { htmlOut += "</ul>"; inList = false; }
-        htmlOut += `<p>${formatInline(escHtml(line), sourcesById)}</p>`;
+        closeLists();
+        htmlOut += `<p>${formatInline(line, sourcesById)}</p>`;
       }
-      if (inList) htmlOut += "</ul>";
+      closeLists();
+      closeTable();
     }
 
     container.innerHTML = htmlOut.replace(/<p><\/p>/g, "");
@@ -375,7 +314,7 @@
         const code = pre.querySelector("code")?.textContent || "";
         try {
           await navigator.clipboard.writeText(code);
-          btn.textContent = "Skopírované ✓";
+          btn.textContent = "Skopírované";
           setTimeout(() => { btn.textContent = "Kopírovať"; }, 1400);
         } catch {}
       });
@@ -388,7 +327,7 @@
     els.thread.hidden = false;
 
     const turn = document.createElement("article");
-    turn.className = "turn";
+    turn.className = "turn anim-fade-up";
 
     const userRow = document.createElement("div");
     userRow.className = "user-row";
@@ -416,15 +355,15 @@
     thoughtToggle.setAttribute("aria-expanded", "false");
 
     const spinner = document.createElement("span");
-    spinner.className = "spinner-ring";
+    spinner.className = "mini-spinner";
     const toolBadge = document.createElement("span");
-    toolBadge.className = "tool-badge";
-    toolBadge.textContent = TOOL_LABELS[initialTool] || "Auto";
+    toolBadge.className = "tool-chip";
+    toolBadge.textContent = TOOL_LABELS[initialTool] || "Štúr";
     const statusLabel = document.createElement("span");
     statusLabel.className = "status-label";
     statusLabel.textContent = "Premýšľam...";
     const timerSpan = document.createElement("span");
-    timerSpan.className = "metrics-text";
+    timerSpan.className = "thought-timer";
     timerSpan.textContent = "0.0s";
     const chevron = document.createElement("span");
     chevron.className = "thought-chevron";
@@ -434,20 +373,19 @@
 
     const thoughtPanel = document.createElement("div");
     thoughtPanel.className = "thought-panel";
+    thoughtPanel.hidden = true;
 
     thoughtToggle.addEventListener("click", () => {
-      const opening = !thoughtPanel.classList.contains("is-open");
-      thoughtPanel.classList.toggle("is-open", opening);
-      thoughtToggle.setAttribute("aria-expanded", opening ? "true" : "false");
+      const open = thoughtPanel.hidden;
+      thoughtPanel.hidden = !open;
+      thoughtToggle.setAttribute("aria-expanded", String(open));
+      chevron.textContent = open ? "▴" : "▾";
     });
-
     thoughtWrap.append(thoughtToggle, thoughtPanel);
 
     const progressTrack = document.createElement("div");
-    progressTrack.className = "progress-track";
-    const progressFill = document.createElement("div");
-    progressFill.className = "progress-fill";
-    progressTrack.appendChild(progressFill);
+    progressTrack.className = "work-progress";
+    progressTrack.innerHTML = `<div class="work-progress-bar"></div>`;
 
     const sourcesRow = document.createElement("div");
     sourcesRow.className = "sources-row";
@@ -458,21 +396,13 @@
     body.hidden = true;
 
     const actions = document.createElement("div");
-    actions.className = "turn-actions";
+    actions.className = "msg-actions";
     actions.hidden = true;
     const copyBtn = document.createElement("button");
     copyBtn.type = "button";
     copyBtn.className = "copy-btn";
     copyBtn.textContent = "Kopírovať";
-    const goodBtn = document.createElement("button");
-    goodBtn.type = "button";
-    goodBtn.className = "copy-btn";
-    goodBtn.textContent = "Dobrá";
-    const teachBtn = document.createElement("button");
-    teachBtn.type = "button";
-    teachBtn.className = "copy-btn";
-    teachBtn.textContent = "Opraviť a naučiť";
-    actions.append(copyBtn, goodBtn, teachBtn);
+    actions.append(copyBtn);
 
     col.append(thoughtWrap, progressTrack, sourcesRow, body, actions);
     aRow.append(spark, col);
@@ -480,23 +410,7 @@
     els.thread.appendChild(turn);
     els.workspace.scrollTop = els.workspace.scrollHeight;
 
-    return {
-      spark,
-      spinner,
-      toolBadge,
-      statusLabel,
-      timerSpan,
-      thoughtToggle,
-      thoughtPanel,
-      progressTrack,
-      sourcesRow,
-      body,
-      actions,
-      copyBtn,
-      goodBtn,
-      teachBtn,
-      stepCount: 0
-    };
+    return { spark, spinner, toolBadge, statusLabel, timerSpan, thoughtToggle, thoughtPanel, progressTrack, sourcesRow, body, actions, copyBtn, stepCount: 0 };
   }
 
   function addThoughtStep(ui, text, startedAt) {
@@ -529,13 +443,11 @@
       pill.target = "_blank";
       pill.rel = "noopener noreferrer";
       pill.title = src.title || src.url;
-
       const idx = document.createElement("strong");
       idx.textContent = `[${src.id}]`;
       const domain = document.createElement("span");
       domain.className = "src-domain";
       domain.textContent = src.domain;
-
       pill.append(idx, domain);
       sourcesRow.appendChild(pill);
     }
@@ -546,12 +458,29 @@
     els.stopBtn.hidden = !busy;
   }
 
-  async function submitPrompt(rawQuery, isApproved = false) {
+  async function saveCurrentChatToServer() {
+    if (!sessionToken || !chatHistory.length) return;
+    const title = (chatHistory[0]?.content || "Rozhovor").slice(0, 60);
+    try {
+      const r = await fetch("/v1/chats", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Session-Token": sessionToken },
+        body: JSON.stringify({ id: activeChatId, title, model: selectedModel, messages: chatHistory })
+      });
+      if (r.ok) {
+        const d = await r.json();
+        activeChatId = d.id;
+        refreshChatsSidebar();
+      }
+    } catch {}
+  }
+
+  async function submitPrompt(rawQuery) {
     const query = rawQuery.trim();
     if (!query || activeAbort) return;
 
     const selectedMode = selectedModel;
-    const predictedTool = MODEL_META[selectedModel]?.auto ? predictAutoTool(query) : selectedModel;
+    const predictedTool = predictAutoTool(query);
     const ui = createTurn(query, predictedTool);
 
     els.promptInput.value = "";
@@ -565,8 +494,7 @@
 
     const startedAt = performance.now();
     const timerHandle = setInterval(() => {
-      const sec = ((performance.now() - startedAt) / 1000).toFixed(1);
-      ui.timerSpan.textContent = `${sec}s`;
+      ui.timerSpan.textContent = `${((performance.now() - startedAt) / 1000).toFixed(1)}s`;
     }, 150);
 
     let sources = [];
@@ -580,40 +508,13 @@
       if (!accumulated) return;
       try {
         await navigator.clipboard.writeText(accumulated);
-        ui.copyBtn.textContent = "Skopírované ✓";
+        ui.copyBtn.textContent = "Skopírované";
         setTimeout(() => { ui.copyBtn.textContent = "Kopírovať"; }, 1600);
       } catch {}
     });
 
-    ui.goodBtn.addEventListener("click", async () => {
-      if (!accumulated) return;
-      ui.goodBtn.disabled = true;
-      try {
-        const fb = await fetch("/v1/feedback", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ query, assistant: accumulated, rating: "good", tool: resolvedTool })
-        });
-        if (fb.ok) {
-          const d = await fb.json();
-          ui.goodBtn.textContent = `Uložené ✓ (${d.web_feedback_count})`;
-          refreshTrainingStatus();
-        }
-      } catch {
-        ui.goodBtn.disabled = false;
-      }
-    });
-
-    ui.teachBtn.addEventListener("click", () => {
-      openTrainModal(query, accumulated);
-    });
-
     try {
-      const historySlice = chatHistory.slice(-8).map((h) => ({
-        role: h.role,
-        content: h.content.slice(0, 1200),
-        tool: h.tool || null
-      }));
+      const historySlice = chatHistory.slice(-8).map((h) => ({ role: h.role, content: h.content.slice(0, 1200), tool: h.tool || null }));
       const res = await fetch("/v1/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -621,20 +522,13 @@
           query,
           mode: selectedMode,
           history: historySlice,
-          max_tokens: Number(aiSettings.maxTokens || 440),
-          temperature: predictedTool === "proofread" ? 0.15 : Number(aiSettings.temperature ?? 0.3),
-          enabled_tools: enabledTools ? Array.from(enabledTools) : null,
-          require_approval: Boolean(aiSettings.requireApproval),
-          approved: Boolean(isApproved),
+          max_tokens: Number(aiSettings.maxTokens || 512),
+          temperature: predictedTool === "proofread" ? 0.15 : Number(aiSettings.temperature ?? 0.5),
           strict_slovak: Boolean(aiSettings.strictSlovak)
         }),
         signal: activeAbort.signal
       });
-
-      if (!res.ok) {
-        const errText = await res.text();
-        throw new Error(errText || `HTTP ${res.status}`);
-      }
+      if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder("utf-8");
@@ -644,7 +538,6 @@
         const { value, done } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
-
         const frames = buffer.split(/\r?\n\r?\n/);
         buffer = frames.pop() || "";
 
@@ -657,91 +550,45 @@
             else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
           }
           if (!dataLines.length) continue;
-          const payload = JSON.parse(dataLines.join("\n"));
+          let payload;
+          try { payload = JSON.parse(dataLines.join("\n")); } catch { continue; }
 
           if (eventType === "status") {
-            if (payload.tool) {
-              resolvedTool = payload.tool;
-              ui.toolBadge.textContent = TOOL_LABELS[payload.tool] || payload.tool;
-            }
-            if (payload.label) {
-              ui.statusLabel.textContent = payload.label;
-              els.metricsBadge.textContent = payload.label;
-            }
-            if (payload.thought) {
-              addThoughtStep(ui, payload.thought, startedAt);
-            }
+            if (payload.tool) { resolvedTool = payload.tool; ui.toolBadge.textContent = TOOL_LABELS[payload.tool] || payload.tool; }
+            if (payload.label) { ui.statusLabel.textContent = payload.label; els.metricsBadge.textContent = payload.label; }
+            if (payload.thought) addThoughtStep(ui, payload.thought, startedAt);
           } else if (eventType === "meta") {
             sources = payload.sources || [];
             searchMs = Number(payload.search_ms || 0);
-            if (payload.tool) {
-              resolvedTool = payload.tool;
-              ui.toolBadge.textContent = TOOL_LABELS[payload.tool] || payload.tool;
-            }
+            if (payload.tool) { resolvedTool = payload.tool; ui.toolBadge.textContent = TOOL_LABELS[payload.tool] || payload.tool; }
             renderSources(ui.sourcesRow, sources);
           } else if (eventType === "token") {
-            if (ui.body.hidden) {
-              ui.progressTrack.hidden = true;
-              ui.body.hidden = false;
-            }
+            if (ui.body.hidden) { ui.progressTrack.hidden = true; ui.body.hidden = false; }
             accumulated += payload.text || "";
             lastTokS = Number(payload.tok_s || 0);
             totalTokens = Number(payload.tokens || 0);
             renderMarkdown(ui.body, accumulated, sources);
-            const metric = `${lastTokS.toFixed(1)} tok/s` + (searchMs > 0 ? ` · ${searchMs} ms` : "");
-            els.metricsBadge.textContent = metric;
+            els.metricsBadge.textContent = `${lastTokS.toFixed(1)} tok/s` + (searchMs > 0 ? ` · ${searchMs} ms` : "");
             els.workspace.scrollTop = els.workspace.scrollHeight;
+          } else if (eventType === "verified") {
+            accumulated = payload.text || accumulated;
+            renderMarkdown(ui.body, accumulated, sources);
           } else if (eventType === "done") {
             if (payload.tool) resolvedTool = payload.tool;
             lastToolUsed = resolvedTool;
             if (accumulated.trim()) {
               chatHistory.push({ role: "user", content: query, tool: resolvedTool });
               chatHistory.push({ role: "assistant", content: accumulated, tool: resolvedTool });
-              if (chatHistory.length > 12) chatHistory = chatHistory.slice(-12);
+              if (chatHistory.length > 20) chatHistory = chatHistory.slice(-20);
+              saveCurrentChatToServer();
             }
             lastTokS = Number(payload.tok_s || lastTokS);
             totalTokens = Number(payload.tokens || totalTokens);
             const totalSec = ((performance.now() - startedAt) / 1000).toFixed(1);
-            const summary = `${totalTokens} tok` + (searchMs > 0 ? ` · ${searchMs} ms` : "");
-            ui.statusLabel.textContent = `Postup myslenia (${ui.stepCount} krokov · ${totalSec}s)`;
-            ui.timerSpan.textContent = summary;
+            ui.statusLabel.textContent = `Postup (${ui.stepCount} krokov · ${totalSec}s)`;
+            ui.timerSpan.textContent = `${totalTokens} tok` + (searchMs > 0 ? ` · ${searchMs} ms` : "");
             els.metricsBadge.textContent = `${lastTokS.toFixed(1)} tok/s`;
             ui.actions.hidden = false;
-          } else if (eventType === "approval_required") {
-            ui.progressTrack.hidden = true;
-            ui.body.hidden = false;
-            ui.statusLabel.textContent = "Čaká na schválenie nástrojov";
-            const box = document.createElement("div");
-            box.className = "approval-card";
-            const desc = document.createElement("p");
-            desc.textContent = payload.summary || "Nástroj vyžaduje vaše schválenie pred spustením.";
-            const list = document.createElement("div");
-            list.className = "approval-tools-list";
-            list.textContent = "Plánované nástroje: " + (payload.tools || [payload.tool]).join(", ");
-            const row = document.createElement("div");
-            row.className = "approval-actions";
-            const okBtn = document.createElement("button");
-            okBtn.type = "button";
-            okBtn.className = "pill-btn primary-pill";
-            okBtn.textContent = "Schváliť a spustiť";
-            const noBtn = document.createElement("button");
-            noBtn.type = "button";
-            noBtn.className = "pill-btn";
-            noBtn.textContent = "Zamietnuť";
-            okBtn.addEventListener("click", () => {
-              okBtn.disabled = true;
-              noBtn.disabled = true;
-              box.innerHTML = "<span class='approval-done'>Schválené — spúšťam...</span>";
-              setTimeout(() => submitPrompt(query, true), 50);
-            });
-            noBtn.addEventListener("click", () => {
-              okBtn.disabled = true;
-              noBtn.disabled = true;
-              box.innerHTML = "<span class='approval-done'>Spustenie nástroja zamietnuté používateľom.</span>";
-            });
-            row.append(okBtn, noBtn);
-            box.append(desc, list, row);
-            ui.body.appendChild(box);
           } else if (eventType === "error") {
             throw new Error(payload.message || "Chyba generovania");
           }
@@ -770,13 +617,115 @@
     }
   }
 
-  els.themeToggle.addEventListener("click", () => {
-    const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-    applyTheme(next);
-  });
+  // Auth, Saved Chats & Dev API
+  async function refreshAuthState() {
+    if (!sessionToken) {
+      currentUser = null;
+      if (els.authBtnLabel) els.authBtnLabel.textContent = "Prihlásiť";
+      if (els.sidebarAuthBtn) els.sidebarAuthBtn.textContent = "Prihlásiť sa (Passkey)";
+      if (els.authLogoutBtn) els.authLogoutBtn.hidden = true;
+      if (els.devApiKeyBox) els.devApiKeyBox.value = "Prihláste sa pre zobrazenie kľúča";
+      refreshChatsSidebar();
+      return;
+    }
+    try {
+      const r = await fetch("/v1/auth/me", { headers: { "X-Session-Token": sessionToken } });
+      const d = await r.json();
+      if (d.authenticated) {
+        currentUser = d;
+        if (els.authBtnLabel) els.authBtnLabel.textContent = d.username;
+        if (els.sidebarAuthBtn) els.sidebarAuthBtn.textContent = `Účet: ${d.username}`;
+        if (els.authLogoutBtn) els.authLogoutBtn.hidden = false;
+        if (els.devApiKeyBox) els.devApiKeyBox.value = d.api_key || "";
+        if (els.devCurlCode && d.api_key) {
+          els.devCurlCode.textContent = `curl -X POST https://ai.liljohnny.xyz/v1/dev/chat/completions \\\n  -H "Authorization: Bearer ${d.api_key}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"stur-1.0","messages":[{"role":"user","content":"Ahoj Štúr, vysvetli vybrané slová po B."}]}'`;
+        }
+      } else {
+        sessionToken = "";
+        localStorage.removeItem("stur_session_token");
+        currentUser = null;
+      }
+    } catch {}
+    refreshChatsSidebar();
+  }
 
-  els.clearBtn.addEventListener("click", () => {
+  async function refreshChatsSidebar() {
+    if (!els.sidebarChatsList) return;
+    if (!sessionToken) {
+      els.sidebarChatsList.innerHTML = `<div class="sidebar-empty">Prihláste sa pre ukladanie rozhovorov.</div>`;
+      return;
+    }
+    try {
+      const r = await fetch("/v1/chats", { headers: { "X-Session-Token": sessionToken } });
+      if (!r.ok) return;
+      const d = await r.json();
+      const items = d.items || [];
+      if (!items.length) {
+        els.sidebarChatsList.innerHTML = `<div class="sidebar-empty">Zatiaľ nemáte uložené rozhovory.</div>`;
+        return;
+      }
+      els.sidebarChatsList.innerHTML = "";
+      for (const ch of items) {
+        const row = document.createElement("div");
+        row.className = "sidebar-chat-item" + (ch.id === activeChatId ? " is-active" : "");
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "sidebar-chat-link";
+        btn.textContent = ch.title;
+        btn.addEventListener("click", () => loadSavedChat(ch.id));
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "sidebar-chat-del";
+        del.textContent = "×";
+        del.title = "Vymazať";
+        del.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          await fetch(`/v1/chats/${ch.id}`, { method: "DELETE", headers: { "X-Session-Token": sessionToken } });
+          if (activeChatId === ch.id) startNewChat();
+          else refreshChatsSidebar();
+        });
+        row.append(btn, del);
+        els.sidebarChatsList.appendChild(row);
+      }
+    } catch {}
+  }
+
+  async function loadSavedChat(chatId) {
+    if (!sessionToken) return;
+    const r = await fetch(`/v1/chats/${chatId}`, { headers: { "X-Session-Token": sessionToken } });
+    if (!r.ok) return;
+    const d = await r.json();
+    activeChatId = d.id;
+    chatHistory = d.messages || [];
+    els.thread.innerHTML = "";
+    els.emptyState.hidden = chatHistory.length > 0;
+    els.thread.hidden = chatHistory.length === 0;
+    for (let i = 0; i < chatHistory.length; i += 2) {
+      const u = chatHistory[i];
+      const a = chatHistory[i + 1];
+      if (!u) continue;
+      const ui = createTurn(u.content, u.tool || "chat");
+      ui.spark.classList.remove("is-working");
+      ui.spinner.hidden = true;
+      ui.progressTrack.hidden = true;
+      ui.body.hidden = false;
+      ui.body.classList.remove("is-streaming");
+      ui.statusLabel.textContent = "Uložená odpoveď";
+      ui.timerSpan.textContent = "";
+      if (a) {
+        renderMarkdown(ui.body, a.content, []);
+        ui.actions.hidden = false;
+        ui.copyBtn.addEventListener("click", async () => {
+          await navigator.clipboard.writeText(a.content);
+        });
+      }
+    }
+    refreshChatsSidebar();
+  }
+
+  function startNewChat() {
     if (activeAbort) activeAbort.abort();
+    activeChatId = null;
     chatHistory = [];
     lastToolUsed = null;
     els.thread.innerHTML = "";
@@ -784,16 +733,35 @@
     els.emptyState.hidden = false;
     els.metricsBadge.textContent = "pripravený";
     updateRouteBadge();
-  });
+    refreshChatsSidebar();
+  }
 
-  els.stopBtn.addEventListener("click", () => {
-    if (activeAbort) activeAbort.abort();
-  });
+  function bindBackdropClose(modalEl) {
+    if (!modalEl) return;
+    let down = false;
+    modalEl.addEventListener("pointerdown", (e) => { down = e.target === modalEl; });
+    modalEl.addEventListener("click", (e) => {
+      if (down && e.target === modalEl) modalEl.hidden = true;
+      down = false;
+    });
+  }
+  bindBackdropClose(els.authModal);
+  bindBackdropClose(els.devApiModal);
+  bindBackdropClose(els.settingsModal);
 
-  els.promptInput.addEventListener("input", () => {
-    autoResize();
-    updateRouteBadge();
+  els.themeToggle.addEventListener("click", () => {
+    applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
   });
+  els.clearBtn.addEventListener("click", startNewChat);
+  if (els.sidebarNewChatBtn) els.sidebarNewChatBtn.addEventListener("click", startNewChat);
+  if (els.sidebarToggleBtn && els.chatSidebar) {
+    els.sidebarToggleBtn.addEventListener("click", () => {
+      els.chatSidebar.hidden = !els.chatSidebar.hidden;
+    });
+  }
+  els.stopBtn.addEventListener("click", () => { if (activeAbort) activeAbort.abort(); });
+
+  els.promptInput.addEventListener("input", () => { autoResize(); updateRouteBadge(); });
   if (els.modelPickerBtn && els.modelPickerMenu) {
     els.modelPickerBtn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -814,265 +782,84 @@
   applyModelSelection(selectedModel);
 
   els.promptInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      submitPrompt(els.promptInput.value);
-    }
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submitPrompt(els.promptInput.value); }
   });
+  els.chatForm.addEventListener("submit", (e) => { e.preventDefault(); submitPrompt(els.promptInput.value); });
 
-  els.chatForm.addEventListener("submit", (e) => {
-    e.preventDefault();
-    submitPrompt(els.promptInput.value);
-  });
+  const openAuth = () => { els.authStatusMsg.textContent = ""; els.authModal.hidden = false; };
+  if (els.authBtn) els.authBtn.addEventListener("click", openAuth);
+  if (els.sidebarAuthBtn) els.sidebarAuthBtn.addEventListener("click", openAuth);
+  if (els.closeAuthModal) els.closeAuthModal.addEventListener("click", () => { els.authModal.hidden = true; });
 
-  function openTrainModal(prefillQ = "", prefillA = "") {
-    els.teachQuestion.value = prefillQ;
-    els.teachAnswer.value = prefillA;
-    els.aiPreviewBox.hidden = true;
-    els.trainStatusMsg.textContent = "";
-    els.trainModal.hidden = false;
-    refreshTrainingStatus();
-  }
-
-  els.trainBtn.addEventListener("click", () => openTrainModal());
-  els.trainingStrip.addEventListener("click", () => openTrainModal());
-  els.closeTrainModal.addEventListener("click", () => {
-    els.trainModal.hidden = true;
-  });
-  let modalBackdropPointerDown = false;
-  els.trainModal.addEventListener("pointerdown", (e) => {
-    modalBackdropPointerDown = e.target === els.trainModal;
-  });
-  els.trainModal.addEventListener("click", (e) => {
-    if (modalBackdropPointerDown && e.target === els.trainModal) {
-      els.trainModal.hidden = true;
-    }
-    modalBackdropPointerDown = false;
-  });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !els.trainModal.hidden) {
-      els.trainModal.hidden = true;
-    }
-  });
-
-  if (els.copyPromptBtn) {
-    els.copyPromptBtn.addEventListener("click", async () => {
-      const q = els.teachQuestion.value.trim();
-      if (!q) {
-        els.trainStatusMsg.textContent = "Najprv zadaj alebo načítaj otázku.";
-        return;
-      }
-      try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          await navigator.clipboard.writeText(q);
-        } else {
-          els.teachQuestion.select();
-          document.execCommand("copy");
-        }
-        els.trainStatusMsg.textContent = "Zadanie skopírované do schránky ✓";
-      } catch {
-        els.teachQuestion.select();
-        els.trainStatusMsg.textContent = "Text označený — stlač Ctrl+C.";
-      }
-    });
-  }
-
-  els.quizBtn.addEventListener("click", async () => {
-    els.trainStatusMsg.textContent = "Načítavam výzvu...";
+  async function doAuth(endpoint) {
+    const username = els.authUsername.value.trim();
+    const passkey = els.authPasskey.value;
+    els.authStatusMsg.textContent = "Overujem...";
     try {
-      const r = await fetch("/v1/feedback/quiz");
-      if (r.ok) {
-        const q = await r.json();
-        els.teachQuestion.value = q.prompt || "";
-        els.teachAnswer.value = "";
-        els.aiPreviewBox.hidden = true;
-        els.trainStatusMsg.textContent = q.hint ? `Tip: ${q.hint}` : "";
-      }
-    } catch {
-      els.trainStatusMsg.textContent = "Nepodarilo sa načítať výzvu.";
-    }
-  });
-
-  els.testPromptBtn.addEventListener("click", async () => {
-    const q = els.teachQuestion.value.trim();
-    if (!q) return;
-    els.aiPreviewBox.hidden = false;
-    els.aiPreviewText.textContent = "Testujem aktuálnu odpoveď...";
-    try {
-      const res = await fetch("/v1/chat", {
+      const r = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: q, mode: "auto", max_tokens: 220 })
+        body: JSON.stringify({ username, passkey })
       });
-      const raw = await res.text();
-      let txt = "";
-      for (const frame of raw.split(/\r?\n\r?\n/)) {
-        if (frame.includes("event: token")) {
-          const m = /data:\s*(\{.*\})/.exec(frame);
-          if (m) txt += JSON.parse(m[1]).text || "";
-        }
-      }
-      els.aiPreviewText.textContent = txt.trim() || "(prázdna odpoveď)";
-      if (!els.teachAnswer.value.trim() && txt.trim()) {
-        els.teachAnswer.value = txt.trim();
-      }
-    } catch {
-      els.aiPreviewText.textContent = "Chyba pri testovaní.";
-    }
-  });
-
-  els.saveTeachBtn.addEventListener("click", async () => {
-    const q = els.teachQuestion.value.trim();
-    const a = els.teachAnswer.value.trim();
-    if (!q || !a) {
-      els.trainStatusMsg.textContent = "Vyplň otázku aj správnu slovenskú odpoveď.";
-      return;
-    }
-    els.saveTeachBtn.disabled = true;
-    els.trainStatusMsg.textContent = "Ukladám...";
-    try {
-      const res = await fetch("/v1/feedback", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: q, assistant: a, rating: "teach", tool: "web_studio" })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Chyba uloženia");
-      els.trainStatusMsg.textContent = `Uložené! Celkom z webu: ${data.web_feedback_count} príkladov.`;
-      refreshTrainingStatus();
-    } catch (err) {
-      els.trainStatusMsg.textContent = `Chyba: ${err.message}`;
-    } finally {
-      els.saveTeachBtn.disabled = false;
-    }
-  });
-
-  function bindBackdropClose(modalEl) {
-    if (!modalEl) return;
-    let down = false;
-    modalEl.addEventListener("pointerdown", (e) => { down = e.target === modalEl; });
-    modalEl.addEventListener("click", (e) => {
-      if (down && e.target === modalEl) modalEl.hidden = true;
-      down = false;
-    });
-  }
-  bindBackdropClose(els.trainModal);
-  bindBackdropClose(els.toolsModal);
-  bindBackdropClose(els.settingsModal);
-
-  async function refreshPreviewsList() {
-    if (!els.previewsList) return;
-    try {
-      const r = await fetch("/v1/previews");
-      if (!r.ok) return;
       const d = await r.json();
-      const items = d.items || [];
-      if (!items.length) {
-        els.previewsList.textContent = "Zatiaľ nie sú vytvorené žiadne dev náhľady. Požiadajte AI napr. o vytvorenie kalkulačky na /web/kalkulacka/.";
-        return;
-      }
-      els.previewsList.innerHTML = "";
-      for (const item of items) {
-        const row = document.createElement("div");
-        row.className = "preview-row";
-        const link = document.createElement("a");
-        link.href = item.url;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        link.textContent = `${item.url} (${item.size_bytes} B)`;
-        const del = document.createElement("button");
-        del.type = "button";
-        del.className = "pill-btn";
-        del.textContent = "Vymazať";
-        del.addEventListener("click", async () => {
-          await fetch(`/v1/previews/${item.kind}/${item.name}`, { method: "DELETE" });
-          refreshPreviewsList();
-        });
-        row.append(link, del);
-        els.previewsList.appendChild(row);
-      }
-    } catch {
-      els.previewsList.textContent = "Nepodarilo sa načítať náhľady.";
+      if (!r.ok) throw new Error(d.detail || "Chyba prihlásenia");
+      sessionToken = d.token;
+      localStorage.setItem("stur_session_token", sessionToken);
+      els.authPasskey.value = "";
+      els.authModal.hidden = true;
+      await refreshAuthState();
+    } catch (err) {
+      els.authStatusMsg.textContent = err.message;
     }
   }
-
-  async function openToolsModal() {
-    if (!els.toolsModal) return;
-    els.toolsModal.hidden = false;
-    if (els.requireApprovalChk) els.requireApprovalChk.checked = Boolean(aiSettings.requireApproval);
-    refreshPreviewsList();
-    if (!allToolsCatalog.length) {
-      try {
-        const r = await fetch("/v1/tools");
-        if (r.ok) {
-          const d = await r.json();
-          allToolsCatalog = d.tools || [];
-          if (!enabledTools) enabledTools = new Set(allToolsCatalog.map((t) => t.id));
-        }
-      } catch {}
-    }
-    if (els.toolsGrid) {
-      els.toolsGrid.innerHTML = "";
-      for (const t of allToolsCatalog) {
-        const card = document.createElement("label");
-        card.className = "tool-item";
-        const chk = document.createElement("input");
-        chk.type = "checkbox";
-        chk.checked = !enabledTools || enabledTools.has(t.id);
-        chk.addEventListener("change", () => {
-          if (!enabledTools) enabledTools = new Set(allToolsCatalog.map((x) => x.id));
-          if (chk.checked) enabledTools.add(t.id);
-          else enabledTools.delete(t.id);
-          localStorage.setItem("slovak_ai_enabled_tools", JSON.stringify(Array.from(enabledTools)));
-        });
-        const info = document.createElement("div");
-        info.className = "tool-item-info";
-        info.innerHTML = `<strong>${escHtml(t.name)}</strong><span>${escHtml(t.desc)}</span>`;
-        card.append(chk, info);
-        els.toolsGrid.appendChild(card);
-      }
-    }
-  }
-
-  if (els.toolsBtn) els.toolsBtn.addEventListener("click", openToolsModal);
-  if (els.closeToolsModal) els.closeToolsModal.addEventListener("click", () => { els.toolsModal.hidden = true; });
-  if (els.refreshPreviewsBtn) els.refreshPreviewsBtn.addEventListener("click", refreshPreviewsList);
-  if (els.requireApprovalChk) {
-    els.requireApprovalChk.addEventListener("change", () => {
-      aiSettings.requireApproval = els.requireApprovalChk.checked;
-      localStorage.setItem("slovak_ai_settings", JSON.stringify(aiSettings));
-    });
-  }
-  if (els.enableAllToolsBtn) {
-    els.enableAllToolsBtn.addEventListener("click", () => {
-      enabledTools = new Set(allToolsCatalog.map((t) => t.id));
-      localStorage.setItem("slovak_ai_enabled_tools", JSON.stringify(Array.from(enabledTools)));
-      openToolsModal();
+  if (els.authLoginBtn) els.authLoginBtn.addEventListener("click", () => doAuth("/v1/auth/login"));
+  if (els.authRegisterBtn) els.authRegisterBtn.addEventListener("click", () => doAuth("/v1/auth/register"));
+  if (els.authLogoutBtn) {
+    els.authLogoutBtn.addEventListener("click", async () => {
+      await fetch("/v1/auth/logout", { method: "POST", headers: { "X-Session-Token": sessionToken } });
+      sessionToken = "";
+      localStorage.removeItem("stur_session_token");
+      els.authModal.hidden = true;
+      startNewChat();
+      refreshAuthState();
     });
   }
 
-  function openSettingsModal() {
-    if (!els.settingsModal) return;
-    els.settingTemp.value = String(aiSettings.temperature);
-    els.settingTempVal.textContent = Number(aiSettings.temperature).toFixed(2);
-    els.settingMaxTokens.value = String(aiSettings.maxTokens);
-    els.settingMaxTokensVal.textContent = String(aiSettings.maxTokens);
-    els.settingApproval.checked = Boolean(aiSettings.requireApproval);
-    els.settingStrictSk.checked = Boolean(aiSettings.strictSlovak);
-    els.settingsModal.hidden = false;
+  if (els.devApiBtn) els.devApiBtn.addEventListener("click", () => { els.devApiModal.hidden = false; });
+  if (els.closeDevApiModal) els.closeDevApiModal.addEventListener("click", () => { els.devApiModal.hidden = true; });
+  if (els.copyApiKeyBtn) {
+    els.copyApiKeyBtn.addEventListener("click", async () => {
+      if (currentUser?.api_key) {
+        await navigator.clipboard.writeText(currentUser.api_key);
+        els.copyApiKeyBtn.textContent = "Skopírované";
+        setTimeout(() => { els.copyApiKeyBtn.textContent = "Kopírovať"; }, 1400);
+      }
+    });
   }
-  if (els.settingsBtn) els.settingsBtn.addEventListener("click", openSettingsModal);
+  if (els.rotateApiKeyBtn) {
+    els.rotateApiKeyBtn.addEventListener("click", async () => {
+      if (!sessionToken) return;
+      const r = await fetch("/v1/auth/apikey", { method: "POST", headers: { "X-Session-Token": sessionToken } });
+      if (r.ok) refreshAuthState();
+    });
+  }
+
+  if (els.settingsBtn) {
+    els.settingsBtn.addEventListener("click", () => {
+      els.settingTemp.value = String(aiSettings.temperature);
+      els.settingTempVal.textContent = Number(aiSettings.temperature).toFixed(2);
+      els.settingMaxTokens.value = String(aiSettings.maxTokens);
+      els.settingMaxTokensVal.textContent = String(aiSettings.maxTokens);
+      els.settingStrictSk.checked = Boolean(aiSettings.strictSlovak);
+      els.settingsModal.hidden = false;
+    });
+  }
   if (els.closeSettingsModal) els.closeSettingsModal.addEventListener("click", () => { els.settingsModal.hidden = true; });
   if (els.settingTemp) els.settingTemp.addEventListener("input", () => { els.settingTempVal.textContent = Number(els.settingTemp.value).toFixed(2); });
   if (els.settingMaxTokens) els.settingMaxTokens.addEventListener("input", () => { els.settingMaxTokensVal.textContent = els.settingMaxTokens.value; });
   if (els.saveSettingsBtn) {
     els.saveSettingsBtn.addEventListener("click", () => {
-      aiSettings = {
-        temperature: Number(els.settingTemp.value),
-        maxTokens: Number(els.settingMaxTokens.value),
-        requireApproval: els.settingApproval.checked,
-        strictSlovak: els.settingStrictSk.checked
-      };
+      aiSettings = { temperature: Number(els.settingTemp.value), maxTokens: Number(els.settingMaxTokens.value), strictSlovak: els.settingStrictSk.checked };
       localStorage.setItem("slovak_ai_settings", JSON.stringify(aiSettings));
       els.settingsModal.hidden = true;
     });
@@ -1081,12 +868,12 @@
     els.resetSettingsBtn.addEventListener("click", () => {
       aiSettings = { ...DEFAULT_SETTINGS };
       localStorage.setItem("slovak_ai_settings", JSON.stringify(aiSettings));
-      openSettingsModal();
+      els.settingsBtn.click();
     });
   }
 
   initTheme();
   updateRouteBadge();
   checkHealth();
-  setInterval(refreshTrainingStatus, 30000);
+  refreshAuthState();
 })();

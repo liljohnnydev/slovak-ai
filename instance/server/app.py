@@ -44,18 +44,20 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from pathlib import Path
+from db_auth import SturStore
 
 LLAMA_URL = os.getenv("LLAMA_SERVER_URL", "http://127.0.0.1:8081")
 HELPER_URL = os.getenv("HELPER_URL", "").rstrip("/")
 RATE_LIMIT_RPM = int(os.getenv("RATE_LIMIT_RPM", "20"))
-MAX_CONTEXT_TOKENS = int(os.getenv("RAG_MAX_TOKENS", "460"))
+MAX_CONTEXT_TOKENS = int(os.getenv("RAG_MAX_TOKENS", "650"))
 RAG_EXTRACTIVE_FALLBACK = os.getenv("RAG_EXTRACTIVE_FALLBACK", "0") == "1"
-APP_VERSION = "0.9.7"
+APP_VERSION = "1.0.0"
 DATA_DIR = Path(os.getenv("SLOVAK_DATA_DIR", "/opt/slovak-ai/data"))
 PREVIEWS_DIR = DATA_DIR / "previews"
 TRAINING_STATUS_FILE = DATA_DIR / "training_status.json"
 FEEDBACK_FILE = DATA_DIR / "web_training_feedback.jsonl"
 TRAIN_SYNC_TOKEN = os.getenv("TRAIN_SYNC_TOKEN", "")
+store = SturStore(DATA_DIR / "stur.db")
 MAX_FETCH_BYTES = 280_000
 FETCH_TIMEOUT = 4.0
 
@@ -1307,6 +1309,76 @@ def compress_rag_context(
         for old_idx, sid in zip(used_hit_indices, [remap[i] for i in used_hit_indices])
     ]
     return "\n".join(context_lines), sources_meta
+
+
+def verify_and_clean_response(text: str, allow_foreign: bool = False) -> str:
+    """Pre-delivery safety, Czechism, repetition, and Markdown integrity gate."""
+    out = re.sub(r"<\|(?:im_end|im_start|end|user|assistant|system|endoftext)\|>", "", text or "")
+    out = out.replace("</s>", "").strip()
+    out = re.sub(r"<\s*(?:script|iframe)[^>]*>[\s\S]*?<\s*/\s*(?:script|iframe)\s*>", "", out, flags=re.IGNORECASE)
+    if not allow_foreign:
+        for pat, rep in (
+            (r"\bPokud\b", "Ak"), (r"\bpokud\b", "ak"),
+            (r"\bProtože\b", "Pretože"), (r"\bprotože\b", "pretože"),
+            (r"\bjsou\b", "sú"), (r"\bJsou\b", "Sú"),
+            (r"\bkoukat\b", "pozerať"),
+        ):
+            out = re.sub(pat, rep, out)
+    # Deduplicate consecutive repeated sentences
+    parts = re.split(r"(?<=[.!?])\s+", out)
+    deduped: List[str] = []
+    for p in parts:
+        if deduped and p.strip() == deduped[-1].strip():
+            continue
+        deduped.append(p)
+    out = " ".join(deduped).strip() if len(deduped) > 1 and "\n" not in out else out
+    # Auto-close unclosed fenced code block so Markdown never breaks
+    if out.count("```") % 2 == 1:
+        out += "\n```"
+    return out
+
+
+def build_chat_messages(
+    tool: str,
+    query: str,
+    rag_context: str = "",
+    history: Optional[List[HistoryTurn]] = None,
+    profile: str = "stur",
+) -> List[dict]:
+    if tool == "proofread":
+        sys_txt = SYS_PROOFREAD
+        usr_txt = f"Oprav text:\n{query.strip()}"
+    elif tool == "summarize":
+        sys_txt = SYS_SUMMARIZE
+        usr_txt = f"Zhrň text:\n{query.strip()}"
+    elif tool == "diktat":
+        sys_txt = SYS_CHAT
+        usr_txt = f"Vytvor slovenský diktát na i/y a vybrané slová aj s riešením a vysvetlením k téme: {query.strip()}"
+    elif tool in {"chat", "identity"}:
+        sys_txt = (
+            "Si Štúr Flash — rýchly, vecný a priateľský slovenský asistent (december 2026). Odpovedaj stručne a po slovensky."
+            if profile == "flash"
+            else (
+                "Si Štúr — slovenský jazykový učiteľ, pomocník a prirodzene uvažujúci spoločník (december 2026). "
+                "Reaguješ ako človek s vlastným cítením, zvedavosťou, empatiou a jemným humorom podľa nálady rozhovoru. "
+                "Komunikuješ výhradne v čistej spisovnej slovenčine s prehľadným Markdown formátovaním."
+            )
+        )
+        usr_txt = query.strip()
+    else:
+        sys_txt = SYS_RAG
+        usr_txt = (
+            f"Zdroje:\n{rag_context[:1800]}\n\nOtázka: {query.strip()}"
+            if rag_context
+            else f"Otázka: {query.strip()}"
+        )
+
+    msgs: List[dict] = [{"role": "system", "content": sys_txt}]
+    if history:
+        for turn in history[-6:]:
+            msgs.append({"role": turn.role, "content": turn.content.strip()[:500]})
+    msgs.append({"role": "user", "content": usr_txt})
+    return msgs
 
 
 def format_prompt(tool: str, query: str, rag_context: str = "", history: Optional[List[HistoryTurn]] = None) -> str:
@@ -2615,32 +2687,31 @@ async def chat(req: ChatRequest, request: Request) -> StreamingResponse:
             yield _sse("done", {"tokens": len(chunks), "tok_s": 40.0, "elapsed_ms": search_ms, "tool": selected_tool, "suggestions": suggest_followups(selected_tool, eff_query)})
             return
 
-        prompt = format_prompt(selected_tool, eff_query, rag_context=rag_context, history=req.history)
-        ctx_est = estimate_tokens(prompt)
+        msgs = build_chat_messages(selected_tool, eff_query, rag_context=rag_context, history=req.history, profile=profile)
+        ctx_est = estimate_tokens(" ".join(m["content"] for m in msgs))
         yield _sse(
             "status",
-            {"step": "prefill", "tool": selected_tool, "label": f"Model premýšľa (~{ctx_est} tok)...", "thought": f"Posielam {ctx_est} tokenov kontextu do 70M llama-server."},
+            {"step": "prefill", "tool": selected_tool, "label": f"Štúr premýšľa (~{ctx_est} tok)...", "thought": f"Posielam {ctx_est} tokenov kontextu do neurónovej siete."},
         )
 
         payload = {
-            "prompt": prompt,
-            "n_predict": min(req.max_tokens, 260),
-            "temperature": 0.15 if selected_tool == "proofread" else max(0.35, req.temperature),
+            "messages": msgs,
+            "max_tokens": min(req.max_tokens, 280 if profile == "flash" else 640),
+            "temperature": 0.15 if selected_tool == "proofread" else max(0.42, req.temperature),
             "top_p": 0.9,
-            "repeat_penalty": 1.18,
-            "cache_prompt": True,
+            "repeat_penalty": 1.12,
             "stream": True,
-            "stop": ["<|end|>", "</s>", "<|user|>"],
         }
 
         assert http_client is not None
         tokens_emitted = 0
         t_gen_start = time.perf_counter()
         final_tok_s = 0.0
+        raw_parts: List[str] = []
 
         try:
             async with gen_semaphore:
-                async with http_client.stream("POST", f"{LLAMA_URL}/completion", json=payload, timeout=120.0) as resp:
+                async with http_client.stream("POST", f"{LLAMA_URL}/v1/chat/completions", json=payload, timeout=120.0) as resp:
                     if resp.status_code != 200:
                         err_body = await resp.aread()
                         yield _sse("error", {"message": f"llama-server HTTP {resp.status_code}: {err_body.decode('utf-8', 'ignore')[:200]}"})
@@ -2652,23 +2723,28 @@ async def chat(req: ChatRequest, request: Request) -> StreamingResponse:
                         if not line.startswith("data:"):
                             continue
                         raw_json = line[5:].strip()
-                        if not raw_json:
+                        if not raw_json or raw_json == "[DONE]":
                             continue
                         chunk = json.loads(raw_json)
-                        text = chunk.get("content") or ""
+                        choices = chunk.get("choices") or []
+                        delta = (choices[0].get("delta") or {}) if choices else {}
+                        text = delta.get("content") or chunk.get("content") or ""
                         if text:
+                            raw_parts.append(text)
                             tokens_emitted += 1
                             elapsed = max(0.01, time.perf_counter() - t_gen_start)
                             tok_s = round(tokens_emitted / elapsed, 2)
                             final_tok_s = tok_s
                             yield _sse("token", {"text": text, "tokens": tokens_emitted, "tok_s": tok_s})
 
-                        if chunk.get("stop"):
-                            timings = chunk.get("timings") or {}
-                            if timings.get("predicted_per_second"):
-                                final_tok_s = round(float(timings["predicted_per_second"]), 2)
-                            break
+                        timings = chunk.get("timings") or {}
+                        if timings.get("predicted_per_second"):
+                            final_tok_s = round(float(timings["predicted_per_second"]), 2)
 
+            full_raw = "".join(raw_parts)
+            verified = verify_and_clean_response(full_raw, allow_foreign=user_allows_foreign_language(eff_query) is not None)
+            if verified != full_raw.strip():
+                yield _sse("verified", {"text": verified})
             yield _sse("done", {"tokens": tokens_emitted, "tok_s": final_tok_s, "elapsed_ms": int((time.perf_counter() - t_gen_start) * 1000), "tool": selected_tool})
         except httpx.ConnectError:
             yield _sse("error", {"message": "Lokálny llama-server (port 8081) nie je spustený."})
@@ -2680,3 +2756,181 @@ async def chat(req: ChatRequest, request: Request) -> StreamingResponse:
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+# ==============================================================================
+# Email-Free Passkey Auth, Chat Persistence & Developer API
+# ==============================================================================
+
+
+class AuthPayload(BaseModel):
+    username: str = Field(..., min_length=2, max_length=32)
+    passkey: str = Field(..., min_length=4, max_length=128)
+
+
+class SaveChatPayload(BaseModel):
+    id: Optional[str] = Field(default=None, max_length=32)
+    title: str = Field(default="Nový rozhovor", max_length=120)
+    model: str = Field(default="stur", max_length=32)
+    messages: List[dict] = Field(default_factory=list)
+
+
+class DevMessage(BaseModel):
+    role: Literal["system", "user", "assistant"]
+    content: str = Field(..., max_length=4000)
+
+
+class DevChatRequest(BaseModel):
+    model: str = Field(default="stur-1.0")
+    messages: List[DevMessage] = Field(..., min_length=1, max_length=24)
+    temperature: float = Field(default=0.5, ge=0.0, le=1.5)
+    max_tokens: int = Field(default=512, ge=16, le=1024)
+    stream: bool = False
+
+
+def _extract_session_token(request: Request) -> Optional[str]:
+    tok = request.headers.get("x-session-token")
+    if tok:
+        return tok.strip()
+    auth = request.headers.get("authorization", "")
+    if auth.lower().startswith("bearer ") and not auth[7:].strip().startswith("sk-stur-"):
+        return auth[7:].strip()
+    return request.cookies.get("stur_session")
+
+
+def _require_user(request: Request) -> dict:
+    user = store.get_user_by_token(_extract_session_token(request))
+    if not user:
+        raise HTTPException(status_code=401, detail="Prihlásenie je potrebné.")
+    return user
+
+
+@app.post("/v1/auth/register")
+async def auth_register(payload: AuthPayload) -> dict:
+    try:
+        res = store.register(payload.username, payload.passkey)
+        return {"status": "ok", **res}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/v1/auth/login")
+async def auth_login(payload: AuthPayload) -> dict:
+    try:
+        res = store.login(payload.username, payload.passkey)
+        return {"status": "ok", **res}
+    except ValueError as exc:
+        raise HTTPException(status_code=401, detail=str(exc))
+
+
+@app.get("/v1/auth/me")
+async def auth_me(request: Request) -> dict:
+    user = store.get_user_by_token(_extract_session_token(request))
+    if not user:
+        return {"authenticated": False}
+    return {"authenticated": True, "username": user["username"], "api_key": user.get("api_key")}
+
+
+@app.post("/v1/auth/logout")
+async def auth_logout(request: Request) -> dict:
+    store.logout(_extract_session_token(request))
+    return {"status": "ok"}
+
+
+@app.post("/v1/auth/apikey")
+async def auth_rotate_apikey(request: Request) -> dict:
+    user = _require_user(request)
+    new_key = store.rotate_apikey(user["id"])
+    return {"status": "ok", "api_key": new_key}
+
+
+@app.get("/v1/chats")
+async def get_chats(request: Request) -> dict:
+    user = _require_user(request)
+    return {"items": store.list_chats(user["id"])}
+
+
+@app.get("/v1/chats/{chat_id}")
+async def get_chat_detail(chat_id: str, request: Request) -> dict:
+    user = _require_user(request)
+    item = store.get_chat(user["id"], chat_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Rozhovor sa nenašiel.")
+    return item
+
+
+@app.post("/v1/chats")
+async def save_chat_endpoint(payload: SaveChatPayload, request: Request) -> dict:
+    user = _require_user(request)
+    return {"status": "ok", **store.save_chat(user["id"], payload.id, payload.title, payload.model, payload.messages)}
+
+
+@app.delete("/v1/chats/{chat_id}")
+async def delete_chat_endpoint(chat_id: str, request: Request) -> dict:
+    user = _require_user(request)
+    ok = store.delete_chat(user["id"], chat_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Rozhovor sa nenašiel.")
+    return {"status": "ok"}
+
+
+@app.get("/v1/dev/models")
+async def dev_list_models() -> dict:
+    return {
+        "object": "list",
+        "data": [
+            {"id": "stur-1.0", "object": "model", "owned_by": "slovak-ai"},
+            {"id": "stur-flash", "object": "model", "owned_by": "slovak-ai"},
+        ],
+    }
+
+
+@app.post("/v1/dev/chat/completions")
+async def dev_chat_completions(req: DevChatRequest, request: Request):
+    api_key = request.headers.get("x-api-key")
+    if not api_key:
+        auth = request.headers.get("authorization", "")
+        if auth.lower().startswith("bearer "):
+            api_key = auth[7:].strip()
+    user = store.get_user_by_apikey(api_key)
+    if not user:
+        raise HTTPException(status_code=401, detail="Neplatný alebo chýbajúci Developer API kľúč (Bearer sk-stur-...).")
+
+    allowed, retry_after = rate_limiter.check(f"dev:{user['id']}")
+    if not allowed:
+        raise HTTPException(status_code=429, detail="Rate limit exceeded", headers={"Retry-After": str(retry_after)})
+
+    assert http_client is not None
+    msgs = [{"role": m.role, "content": m.content} for m in req.messages]
+    if msgs[0]["role"] != "system":
+        msgs.insert(0, {"role": "system", "content": SYS_CHAT})
+
+    payload = {
+        "messages": msgs,
+        "max_tokens": min(req.max_tokens, 320 if "flash" in req.model.lower() else 768),
+        "temperature": req.temperature,
+        "top_p": 0.9,
+        "repeat_penalty": 1.12,
+        "stream": req.stream,
+    }
+
+    if not req.stream:
+        async with gen_semaphore:
+            r = await http_client.post(f"{LLAMA_URL}/v1/chat/completions", json=payload, timeout=120.0)
+        if r.status_code != 200:
+            raise HTTPException(status_code=502, detail="Inference server error")
+        data = r.json()
+        choices = data.get("choices") or []
+        if choices and choices[0].get("message"):
+            choices[0]["message"]["content"] = verify_and_clean_response(choices[0]["message"].get("content", ""))
+        data["model"] = req.model
+        return data
+
+    async def dev_stream():
+        async with gen_semaphore:
+            async with http_client.stream("POST", f"{LLAMA_URL}/v1/chat/completions", json=payload, timeout=120.0) as resp:
+                async for line in resp.aiter_lines():
+                    if line.startswith("data:"):
+                        yield line + "\n\n"
+
+    return StreamingResponse(dev_stream(), media_type="text/event-stream")

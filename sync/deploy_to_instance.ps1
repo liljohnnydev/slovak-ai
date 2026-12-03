@@ -153,8 +153,8 @@ Write-Host "[5/5] Reloading services safely..."
 if ($OraclePc) {
     $ReloadCmd = @"
 set -e
-sed 's|/opt/slovak-ai|/var/oled/slovak-ai|g; s|MemoryHigh=260M|MemoryHigh=6G|; s|MemoryMax=300M|MemoryMax=7G\nAllowedCPUs=0-1|' $RemoteDir/deploy/slovak-llama.service | sudo tee /etc/systemd/system/slovak-llama.service >/dev/null
-sed 's|/opt/slovak-ai|/var/oled/slovak-ai|g; s|MemoryHigh=120M|MemoryHigh=384M|; s|MemoryMax=150M|MemoryMax=512M\nAllowedCPUs=0-1|' $RemoteDir/deploy/slovak-gateway.service | sudo tee /etc/systemd/system/slovak-gateway.service >/dev/null
+sed 's|/opt/slovak-ai|/var/oled/slovak-ai|g; s|-t 2|-t 3|g; s|MemoryHigh=260M|MemoryHigh=16G|; s|MemoryMax=300M|MemoryMax=18G\nAllowedCPUs=0-2|' $RemoteDir/deploy/slovak-llama.service | sudo tee /etc/systemd/system/slovak-llama.service >/dev/null
+sed 's|/opt/slovak-ai|/var/oled/slovak-ai|g; s|MemoryHigh=120M|MemoryHigh=512M|; s|MemoryMax=150M|MemoryMax=768M\nAllowedCPUs=0-2|' $RemoteDir/deploy/slovak-gateway.service | sudo tee /etc/systemd/system/slovak-gateway.service >/dev/null
 sudo mkdir -p $RemoteDir/data/previews
 sudo chown -R slovakai:slovakai $RemoteDir/data $RemoteDir/server $RemoteDir/web
 sudo chcon -R -t usr_t $RemoteDir/venv $RemoteDir/server 2>/dev/null || true
