@@ -48,8 +48,8 @@ from pathlib import Path
 LLAMA_URL = os.getenv("LLAMA_SERVER_URL", "http://127.0.0.1:8081")
 RATE_LIMIT_RPM = int(os.getenv("RATE_LIMIT_RPM", "20"))
 MAX_CONTEXT_TOKENS = int(os.getenv("RAG_MAX_TOKENS", "460"))
-RAG_EXTRACTIVE_FALLBACK = os.getenv("RAG_EXTRACTIVE_FALLBACK", "1") == "1"
-APP_VERSION = "0.9.6"
+RAG_EXTRACTIVE_FALLBACK = os.getenv("RAG_EXTRACTIVE_FALLBACK", "0") == "1"
+APP_VERSION = "0.9.7"
 DATA_DIR = Path(os.getenv("SLOVAK_DATA_DIR", "/opt/slovak-ai/data"))
 PREVIEWS_DIR = DATA_DIR / "previews"
 TRAINING_STATUS_FILE = DATA_DIR / "training_status.json"
@@ -641,8 +641,9 @@ def auto_route_prompt(query: str) -> str:
         return "summarize"
 
     greetings = {"ahoj", "cau", "nazdar", "dobry den", "dobry vecer", "ako sa mas", "dakujem", "dik", "nic", "pohoda", "ok", "neviem", "haha", "hehe", "super", "jasne"}
-    if q_ascii.rstrip("!?. ") in greetings or (
-        len(q.split()) <= 5 and "?" not in q and any(w in q_ascii for w in ("ahoj", "cau", "nazdar", "dakujem", "ako sa mas"))
+    q_words_clean = " ".join(WORD_RE.findall(q_ascii))
+    if q_words_clean in greetings or (
+        len(q.split()) <= 6 and any(w in q_words_clean for w in ("ahoj", "cau", "nazdar", "dakujem", "ako sa mas"))
     ):
         return "chat"
 
@@ -1307,28 +1308,33 @@ def compress_rag_context(
     return "\n".join(context_lines), sources_meta
 
 
-def format_prompt(tool: str, query: str, rag_context: str = "") -> str:
+def format_prompt(tool: str, query: str, rag_context: str = "", history: Optional[List[HistoryTurn]] = None) -> str:
     if tool == "proofread":
         sys_txt = SYS_PROOFREAD
         usr_txt = f"Oprav text:\n{query.strip()}"
     elif tool == "summarize":
         sys_txt = SYS_SUMMARIZE
         usr_txt = f"Zhrň text:\n{query.strip()}"
-    elif tool == "chat":
+    elif tool == "diktat":
+        sys_txt = SYS_CHAT
+        usr_txt = f"Vytvor krátky slovenský diktát na i/y a vybrané slová s riešením na tému: {query.strip()}"
+    elif tool in {"chat", "identity"}:
         sys_txt = SYS_CHAT
         usr_txt = query.strip()
     else:
         sys_txt = SYS_RAG
         if rag_context:
-            usr_txt = f"Zdroje:\n{rag_context}\n\nOtázka: {query.strip()}"
+            usr_txt = f"Zdroje:\n{rag_context[:1400]}\n\nOtázka: {query.strip()}"
         else:
             usr_txt = f"Zdroje: (žiadne dostupné webové zdroje)\n\nOtázka: {query.strip()}"
 
-    return (
-        f"<|system|>\n{sys_txt}<|end|>\n"
-        f"<|user|>\n{usr_txt}<|end|>\n"
-        f"<|assistant|>\n"
-    )
+    parts = [f"<|system|>\n{sys_txt}<|end|>\n"]
+    if history and tool in {"chat", "identity", "kamarat"}:
+        for turn in history[-4:]:
+            tag = "<|user|>" if turn.role == "user" else "<|assistant|>"
+            parts.append(f"{tag}\n{turn.content.strip()[:260]}<|end|>\n")
+    parts.append(f"<|user|>\n{usr_txt}<|end|>\n<|assistant|>\n")
+    return "".join(parts)
 
 
 def run_identity_or_chat(query: str, tool: str, history: Optional[List[HistoryTurn]] = None) -> str:
@@ -2422,16 +2428,14 @@ async def chat(req: ChatRequest, request: Request) -> StreamingResponse:
                 planned.append("percentage_calc")
             if any(k in qa for k in ("pocasie", "teplot", "predpoved", "obliect")):
                 planned.append("weather")
-            if any(k in qa for k in ("spravy", "novinky", "aktualit", "dnes")):
+            if any(k in qa for k in ("spravy", "novinky", "aktualit", "co sa stalo dnes")):
                 planned.append("news")
             if any(k in qa for k in ("eur", "usd", "czk", "vypocitaj", "kolko je")):
                 planned.append("calc")
             if any(k in qa for k in ("obrazok", "gif", "fotk")):
                 planned.append("media")
-            if any(k in qa for k in ("kto je", "co je", "vysvetli", "historia", "plan", "vikend", "vylet", "bratislav", "slovensk")) or not planned:
+            if any(k in qa for k in ("kto je", "co je", "vysvetli", "historia", "plan", "vikend", "vylet")) or not planned:
                 planned.append("wiki")
-            if len(planned) == 1 and planned[0] not in {"password_gen", "uuid_gen", "hash_text", "base64_codec", "json_formatter", "dev_container", "github_search"}:
-                planned.append("news" if planned[0] != "news" else "weather")
             planned = [t for t in planned if t in enabled_set or t in {"weather", "news", "calc", "wiki", "media"}][:3]
             if not planned:
                 planned = ["wiki"]
@@ -2495,13 +2499,13 @@ async def chat(req: ChatRequest, request: Request) -> StreamingResponse:
             yield _sse("done", {"tokens": len(chunks), "tok_s": 42.0, "elapsed_ms": search_ms, "tool": "agent", "suggestions": suggest_followups("agent", eff_query)})
             return
 
-        # Direct rich tools + live web-taught recall + verified fallback while full model trains
+        # Direct live-API tools + optional extractive fallback (off by default -> real neural llama-server)
         taught_ans = _find_taught_answer(eff_query) if selected_tool in {"chat", "wiki", "search", "identity"} else None
         easy_ans = taught_ans or (run_basic_slovak_qa(eff_query) if RAG_EXTRACTIVE_FALLBACK else None)
         if (
             easy_ans is not None
-            or selected_tool in {"calc", "weather", "identity", "lang_guard", "inline_rag", "news", "media", "diktat"}
-            or (RAG_EXTRACTIVE_FALLBACK and selected_tool in {"chat", "summarize", "proofread"})
+            or selected_tool in {"calc", "weather", "lang_guard", "news", "media"}
+            or (RAG_EXTRACTIVE_FALLBACK and selected_tool in {"identity", "inline_rag", "diktat", "chat", "summarize", "proofread"})
         ):
             t0 = time.perf_counter()
             sources: List[dict] = []
@@ -2609,22 +2613,22 @@ async def chat(req: ChatRequest, request: Request) -> StreamingResponse:
             yield _sse("done", {"tokens": len(chunks), "tok_s": 40.0, "elapsed_ms": search_ms, "tool": selected_tool, "suggestions": suggest_followups(selected_tool, eff_query)})
             return
 
-        prompt = format_prompt(selected_tool, eff_query, rag_context=rag_context)
+        prompt = format_prompt(selected_tool, eff_query, rag_context=rag_context, history=req.history)
         ctx_est = estimate_tokens(prompt)
         yield _sse(
             "status",
-            {"step": "prefill", "tool": selected_tool, "label": f"Model premýšľa (~{ctx_est} tok)...", "thought": f"Posielam {ctx_est} tokenov kontextu do llama-server."},
+            {"step": "prefill", "tool": selected_tool, "label": f"Model premýšľa (~{ctx_est} tok)...", "thought": f"Posielam {ctx_est} tokenov kontextu do 70M llama-server."},
         )
 
         payload = {
             "prompt": prompt,
-            "n_predict": req.max_tokens,
-            "temperature": 0.15 if selected_tool == "proofread" else req.temperature,
+            "n_predict": min(req.max_tokens, 260),
+            "temperature": 0.15 if selected_tool == "proofread" else max(0.35, req.temperature),
             "top_p": 0.9,
-            "repeat_penalty": 1.1,
+            "repeat_penalty": 1.18,
             "cache_prompt": True,
             "stream": True,
-            "stop": ["<|end|>", "</s>"],
+            "stop": ["<|end|>", "</s>", "<|user|>"],
         }
 
         assert http_client is not None
