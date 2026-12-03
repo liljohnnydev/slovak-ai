@@ -2,6 +2,7 @@
 param(
     [switch]$Bootstrap,
     [switch]$SkipModel,
+    [switch]$OraclePc,
     [string]$Model = ""
 )
 
@@ -54,8 +55,10 @@ if (-not $SkipModel -and -not $Model) {
     }
 }
 
-$SshTarget = "${OracleUser}@${OracleHost}"
-$SshArgs = @("-i", $SshKey, "-p", $SshPort, "-o", "BatchMode=yes", "-o", "ConnectTimeout=45")
+$SshTarget = if ($OraclePc) { "oracle-pc" } else { "${OracleUser}@${OracleHost}" }
+$SshArgs = if ($OraclePc) { @("-o", "BatchMode=yes", "-o", "ConnectTimeout=45") } else { @("-i", $SshKey, "-p", $SshPort, "-o", "BatchMode=yes", "-o", "ConnectTimeout=45") }
+$ScpArgs = if ($OraclePc) { @("-o", "BatchMode=yes") } else { @("-i", $SshKey, "-P", $SshPort, "-o", "BatchMode=yes") }
+if ($OraclePc) { $RemoteDir = "/var/oled/slovak-ai" }
 
 Write-Host "[1/5] Verifying SSH connectivity to $SshTarget..."
 & ssh @SshArgs $SshTarget "true"
@@ -75,7 +78,7 @@ function Push-DirViaTar {
     try {
         & tar -czf $TmpTar -C $LocalDir .
         if ($LASTEXITCODE -ne 0) { throw "tar failed for $LocalDir" }
-        & scp -i $SshKey -P $SshPort -o BatchMode=yes $TmpTar "${SshTarget}:/tmp/push_dir.tar.gz"
+        & scp @ScpArgs $TmpTar "${SshTarget}:/tmp/push_dir.tar.gz"
         if ($LASTEXITCODE -ne 0) { throw "scp failed for $TmpTar" }
         & ssh @SshArgs $SshTarget "tar -xzf /tmp/push_dir.tar.gz -C $RemoteDest && rm -f /tmp/push_dir.tar.gz"
         if ($LASTEXITCODE -ne 0) { throw "remote extract failed for $RemoteDest" }
@@ -89,7 +92,7 @@ Push-DirViaTar (Join-Path $ProjectRoot "instance\server") "$StageDir/server"
 Push-DirViaTar (Join-Path $ProjectRoot "instance\deploy") "$StageDir/deploy"
 
 $NeedBootstrap = (& ssh @SshArgs $SshTarget "test -x $RemoteDir/venv/bin/uvicorn && test -x $RemoteDir/bin/llama-server && echo no || echo yes").Trim()
-if ($Bootstrap -or $NeedBootstrap -eq "yes") {
+if (-not $OraclePc -and ($Bootstrap -or $NeedBootstrap -eq "yes")) {
     Write-Host "[3/5] Running one-shot instance bootstrap (swap, Caddy, llama-server, systemd)..."
     & ssh @SshArgs $SshTarget "sed -i 's/\r$//' $StageDir/deploy/*.sh $StageDir/deploy/*.service $StageDir/deploy/Caddyfile.snippet && sudo bash $StageDir/deploy/setup_instance.sh"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -123,8 +126,14 @@ rm -rf $StageDir
 & ssh @SshArgs $SshTarget ($RemoteSyncCmd -replace "`r`n", "`n")
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-if ($TrainSyncToken) {
-    $EnvConfText = "[Service]`nEnvironment=TRAIN_SYNC_TOKEN=$TrainSyncToken`n"
+if ($TrainSyncToken -or $OraclePc) {
+    $EnvLines = @("[Service]")
+    if ($TrainSyncToken) { $EnvLines += "Environment=TRAIN_SYNC_TOKEN=$TrainSyncToken" }
+    if ($OraclePc) {
+        $EnvLines += "Environment=SLOVAK_DATA_DIR=/var/oled/slovak-ai/data"
+        $EnvLines += "Environment=HELPER_URL=http://138.3.248.131"
+    }
+    $EnvConfText = ($EnvLines -join "`n") + "`n"
     $EnvConfB64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($EnvConfText))
     & ssh @SshArgs $SshTarget "sudo mkdir -p /etc/systemd/system/slovak-gateway.service.d && echo '$EnvConfB64' | base64 -d | sudo tee /etc/systemd/system/slovak-gateway.service.d/env.conf >/dev/null && sudo chmod 600 /etc/systemd/system/slovak-gateway.service.d/env.conf"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -132,7 +141,7 @@ if ($TrainSyncToken) {
 
 if (-not $SkipModel -and $Model -and (Test-Path $Model)) {
     Write-Host "[4b/5] Uploading GGUF model ($Model -> $RemoteDir/model.gguf)..."
-    & scp -i $SshKey -P $SshPort -o BatchMode=yes $Model "${SshTarget}:/tmp/model.gguf.tmp"
+    & scp @ScpArgs $Model "${SshTarget}:/tmp/model.gguf.tmp"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     & ssh @SshArgs $SshTarget "sudo mv /tmp/model.gguf.tmp $RemoteDir/model.gguf && sudo chown slovakai:slovakai $RemoteDir/model.gguf && sudo chmod 644 $RemoteDir/model.gguf"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -141,7 +150,36 @@ if (-not $SkipModel -and $Model -and (Test-Path $Model)) {
 }
 
 Write-Host "[5/5] Reloading services safely..."
-$ReloadCmd = @"
+if ($OraclePc) {
+    $ReloadCmd = @"
+set -e
+sed 's|/opt/slovak-ai|/var/oled/slovak-ai|g; s|MemoryHigh=260M|MemoryHigh=6G|; s|MemoryMax=300M|MemoryMax=7G\nAllowedCPUs=0-1|' $RemoteDir/deploy/slovak-llama.service | sudo tee /etc/systemd/system/slovak-llama.service >/dev/null
+sed 's|/opt/slovak-ai|/var/oled/slovak-ai|g; s|MemoryHigh=120M|MemoryHigh=384M|; s|MemoryMax=150M|MemoryMax=512M\nAllowedCPUs=0-1|' $RemoteDir/deploy/slovak-gateway.service | sudo tee /etc/systemd/system/slovak-gateway.service >/dev/null
+sudo mkdir -p $RemoteDir/data/previews
+sudo chown -R slovakai:slovakai $RemoteDir/data $RemoteDir/server $RemoteDir/web
+sudo chcon -R -t usr_t $RemoteDir/venv $RemoteDir/server 2>/dev/null || true
+sudo chcon -R -t bin_t $RemoteDir/bin $RemoteDir/venv/bin 2>/dev/null || true
+sudo chcon -R -t httpd_sys_content_t $RemoteDir/web $RemoteDir/data/previews 2>/dev/null || true
+sudo systemctl daemon-reload
+if [ -f $RemoteDir/model.gguf ]; then
+  sudo systemctl enable --now slovak-llama
+  sudo systemctl restart slovak-llama
+fi
+sudo systemctl enable --now slovak-gateway
+sudo systemctl restart slovak-gateway
+sudo systemctl reload caddy || sudo systemctl restart caddy
+for i in `$(seq 1 25); do
+  if curl -sf http://127.0.0.1:8080/v1/health; then
+    printf '\n'
+    exit 0
+  fi
+  sleep 1
+done
+echo "Health check failed after 25s" >&2
+exit 1
+"@
+} else {
+    $ReloadCmd = @"
 set -e
 sudo cp -f $RemoteDir/deploy/slovak-llama.service /etc/systemd/system/slovak-llama.service
 sudo cp -f $RemoteDir/deploy/slovak-gateway.service /etc/systemd/system/slovak-gateway.service
@@ -162,6 +200,7 @@ done
 echo "Health check failed after 25s" >&2
 exit 1
 "@
+}
 & ssh @SshArgs $SshTarget ($ReloadCmd -replace "`r`n", "`n")
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

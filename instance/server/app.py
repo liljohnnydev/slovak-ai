@@ -46,6 +46,7 @@ from pydantic import BaseModel, Field
 from pathlib import Path
 
 LLAMA_URL = os.getenv("LLAMA_SERVER_URL", "http://127.0.0.1:8081")
+HELPER_URL = os.getenv("HELPER_URL", "").rstrip("/")
 RATE_LIMIT_RPM = int(os.getenv("RATE_LIMIT_RPM", "20"))
 MAX_CONTEXT_TOKENS = int(os.getenv("RAG_MAX_TOKENS", "460"))
 RAG_EXTRACTIVE_FALLBACK = os.getenv("RAG_EXTRACTIVE_FALLBACK", "0") == "1"
@@ -2112,6 +2113,7 @@ async def health() -> dict:
         "status": "ok",
         "version": APP_VERSION,
         "llama_ready": llama_ready,
+        "helper_url": HELPER_URL or None,
         "training": _read_training_status(),
         "agent_tools_count": len(AGENT_TOOLS),
         "tools": [
