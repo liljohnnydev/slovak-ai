@@ -9,4 +9,4 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m compileall -q train instance/server
-      - run: bash -n instance/setup_instance.sh sync/*.sh
+      - run: bash -n instance/deploy/setup_instance.sh sync/*.sh
